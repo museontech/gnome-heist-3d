@@ -17,12 +17,12 @@ interface BurstParticle {
   life: number;
 }
 
-const GNOME_QUIPS_SEEK = [
+const GNOME_QUIPS_FOLLOW = [
+  'LEAD THE WAY BOSS!!',
+  'PRESS [E] TO GRAB ME!!',
+  'YEET ME AT THE DESK!!',
   'WE GOTTA STEAL THE TOASTER!',
-  'ON ME BOYS!!',
-  'SHHH... STEALTH MODE!',
-  'THAT LOOKS EXPENSIVE!!',
-  'GRAB EVERYTHING!',
+  'PRESS [Q] FOR STAMPEDE!!',
 ];
 
 const GNOME_QUIPS_HAUL = [
@@ -30,13 +30,11 @@ const GNOME_QUIPS_HAUL = [
   'TO THE GNOME HOLE!!',
   'MOVE! BIG LOOT COMING!',
   'HEHEHE IT IS OURS!!',
-  'DO NOT DROP IT!!',
 ];
 
 const GNOME_QUIPS_MESHY = [
   'NEW MESHY LOOT!! STEAL IT!!',
   'WHOA!! FRESH 3D TARGET!!',
-  'DIBS ON THE NEW LOOT!!',
   'BOSS WONT MISS THIS!!',
 ];
 
@@ -63,13 +61,28 @@ export class HeistEngine {
   private portalPos = new THREE.Vector3(-12.2, 0, -2.5);
   private portalRing!: THREE.Mesh;
   private roomba!: THREE.Group;
+  private roombaVel = new THREE.Vector3();
+  private roombaStunTimer = 0;
   private roombaAngle = 0;
-  private roombaSpeed = 3.1;
+  private roombaSpeed = 2.9;
 
-  // Player & game stats
+  // Interactive room gimmicks
+  private bouncePads: Array<{ pos: THREE.Vector3; radius: number; power: number; mesh: THREE.Object3D }> = [];
+  private fanPos = new THREE.Vector3();
+  private fanBlades!: THREE.Group;
+  private monitorPos = new THREE.Vector3();
+  private setMonitorPanic!: (panic: boolean) => void;
+  private grabHalo!: THREE.Mesh;
+
+  // Player & chaos stats
   private cash = 0;
   private stolenCount = 0;
   private chaosScore = 0;
+  private combo = 0;
+  private comboTimer = 0;
+  private frenzyTimer = 0; // 2x cash Boss Panic frenzy!
+  private giantTimer = 0; // Godzilla Gnome mode!
+  private stampedeTimer = 0; // [Q] Horn stampede!
   private noiseLevel = 0;
   private meshyLootCount = 0;
   private activeCharacterName = 'Classic Garden Gnome';
@@ -77,10 +90,11 @@ export class HeistEngine {
   private customAppliesToCrew = false;
 
   // Camera orbit & cinematic focus
-  private camYaw = 0.35;
-  private camPitch = 0.52;
-  private camDist = 9.5;
+  private camYaw = 0.25;
+  private camPitch = 0.48;
+  private camDist = 9.2;
   private isOrbiting = false;
+  private pointerMoved = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private cinematicTimer = 0;
@@ -89,17 +103,16 @@ export class HeistEngine {
   public viralMode = false;
 
   // Banner alert
-  private alertText = 'GRAB GIANT LOOT [E] · TOSS INTO GREEN LOOT EXIT [F]';
-  private alertTimer = 5;
+  private alertText = 'PRESS [E] TO GRAB LOOT OR BUDDIES · [F] TO YEET · JUMP ON RED BOUNCE PADS!';
+  private alertTimer = 6;
 
-  // Input state
-  private keys = new Set<string>();
+  // Input state (uses e.code so Chinese IME NEVER breaks WASD/E/F/Q!)
+  private codes = new Set<string>();
   private time = 0;
   private lastFrame = 0;
   private hudTimer = 0;
   private rafId = 0;
 
-  // Bubble DOM pool
   private bubbleEls = new Map<string, HTMLDivElement>();
 
   constructor(
@@ -138,6 +151,25 @@ export class HeistEngine {
     this.portalPos = room.portalPos;
     this.portalRing = room.portalRing;
     this.roomba = room.roomba;
+    this.bouncePads = room.bouncePads;
+    this.fanPos = room.fanPos;
+    this.fanBlades = room.fanBlades;
+    this.monitorPos = room.monitorPos;
+    this.setMonitorPanic = room.setMonitorPanic;
+
+    // Bright Golden 3D Targeting Halo so player ALWAYS sees what [E] will grab!
+    this.grabHalo = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.05, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xffef40,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+      })
+    );
+    this.grabHalo.rotation.x = -Math.PI / 2;
+    this.grabHalo.visible = false;
+    this.scene.add(this.grabHalo);
 
     this.spawnInitialLoot();
     this.spawnInitialCrew();
@@ -170,20 +202,18 @@ export class HeistEngine {
 
   private spawnInitialLoot() {
     const specs = [
+      // Right near player spawn so [E] works within 1 second!
+      { kind: 'cactus', name: 'Desk Cactus Pot', value: 300, weight: 0.8, x: -3.2, y: 0, z: 2.3 },
+      { kind: 'donuts', name: 'Giant Pink Donut Box', value: 350, weight: 0.8, x: -0.6, y: 1.35, z: 1.8 },
+      { kind: 'lobster', name: 'Golden Lobster Statue', value: 1200, weight: 1.25, x: 1.4, y: 1.35, z: 1.4 },
       // On Coworker Desk (y = 2.6)
-      { kind: 'toaster', name: 'Chrome Pop-Up Toaster', value: 450, weight: 1.1, x: -4.8, y: 2.6, z: -6.8 },
-      { kind: 'keyboard', name: 'RGB Mechanical Keyboard', value: 850, weight: 1.0, x: -1.6, y: 2.6, z: -6.2 },
-      { kind: 'mug', name: "Boss's #1 Coffee Mug", value: 600, weight: 0.9, x: 1.1, y: 2.6, z: -6.7 },
-      // On Coffee Table (y = 1.35)
-      { kind: 'lobster', name: 'Golden Lobster Statue', value: 1200, weight: 1.35, x: 0.5, y: 1.35, z: 1.4 },
-      { kind: 'donuts', name: 'Giant Pink Donut Box', value: 350, weight: 0.8, x: 2.1, y: 1.35, z: 1.8 },
-      // On Giant Sofa (y = 1.42)
+      { kind: 'toaster', name: 'Chrome Pop-Up Toaster', value: 550, weight: 1.05, x: -4.8, y: 2.6, z: -6.8 },
+      { kind: 'keyboard', name: 'RGB Mechanical Keyboard', value: 850, weight: 0.95, x: -1.6, y: 2.6, z: -6.2 },
+      { kind: 'mug', name: "Boss's #1 Coffee Mug", value: 650, weight: 0.85, x: 1.1, y: 2.6, z: -6.7 },
+      // On Giant Sofa / Box / Floor
       { kind: 'console', name: 'Retro Pocket Console', value: 500, weight: 0.85, x: 8.8, y: 1.42, z: 0.2 },
-      // On Cardboard Box (y = 1.6)
-      { kind: 'lucky_cat', name: 'Giant Lucky Cat', value: 950, weight: 1.25, x: -9.4, y: 1.6, z: 3.6 },
-      // On Floor (easy immediate grabs!)
-      { kind: 'cactus', name: 'Desk Cactus Pot', value: 300, weight: 0.85, x: -4.2, y: 0, z: 4.2 },
-      { kind: 'safe', name: 'Heavy Mini Gold Safe', value: 1500, weight: 1.55, x: 5.2, y: 0, z: -4.0 },
+      { kind: 'lucky_cat', name: 'Giant Lucky Cat', value: 950, weight: 1.15, x: -9.4, y: 1.6, z: 3.6 },
+      { kind: 'safe', name: 'Heavy Mini Gold Safe', value: 1500, weight: 1.45, x: 5.2, y: 0, z: -4.0 },
     ];
 
     for (const s of specs) {
@@ -220,7 +250,7 @@ export class HeistEngine {
     let highlightRing: THREE.Mesh | undefined;
     if (opts.isMeshyCustom) {
       highlightRing = new THREE.Mesh(
-        new THREE.RingGeometry(opts.radius * 0.9, opts.radius * 1.22, 28),
+        new THREE.RingGeometry(opts.radius * 0.9, opts.radius * 1.25, 28),
         new THREE.MeshBasicMaterial({
           color: 0x00f5d4,
           side: THREE.DoubleSide,
@@ -255,12 +285,12 @@ export class HeistEngine {
   }
 
   private spawnInitialCrew() {
-    // Player Gnome (Red Classic Hat!) near center-left facing the coffee table & desk
-    this.createGnome('Boss Gnome (You)', true, new THREE.Vector3(-4.5, 0, 1.8), 0xe63946, 0x2a6f97);
-    // 3 AI Gnome Crewmates!
-    this.createGnome('Pip', false, new THREE.Vector3(-2.4, 0, 3.8), CREW_HATS[0], CREW_TUNICS[0]);
-    this.createGnome('Bramble', false, new THREE.Vector3(-6.2, 0, -0.5), CREW_HATS[1], CREW_TUNICS[1]);
-    this.createGnome('Crumb', false, new THREE.Vector3(2.2, 0, 5.2), CREW_HATS[2], CREW_TUNICS[2]);
+    // Player Gnome spawns right next to the Cactus & Coffee Table so [E] works immediately!
+    this.createGnome('Boss Gnome (You)', true, new THREE.Vector3(-4.2, 0, 2.0), 0xe63946, 0x2a6f97);
+    // 3 goofy AI henchmen who cheer & follow you first instead of stealing everything instantly!
+    this.createGnome('Pip', false, new THREE.Vector3(-5.8, 0, 3.6), CREW_HATS[0], CREW_TUNICS[0]);
+    this.createGnome('Bramble', false, new THREE.Vector3(-6.4, 0, 0.8), CREW_HATS[1], CREW_TUNICS[1]);
+    this.createGnome('Crumb', false, new THREE.Vector3(-2.6, 0, 4.6), CREW_HATS[2], CREW_TUNICS[2]);
   }
 
   private createGnome(
@@ -281,8 +311,7 @@ export class HeistEngine {
       visual = cloneLoadedAsset(this.customCharacterAsset);
       if (this.customCharacterAsset.animations.length > 0) {
         mixer = new THREE.AnimationMixer(visual);
-        const clip = this.customCharacterAsset.animations[0];
-        mixer.clipAction(clip).play();
+        mixer.clipAction(this.customCharacterAsset.animations[0]).play();
         hasRigAnims = true;
       }
     } else {
@@ -306,13 +335,16 @@ export class HeistEngine {
       yaw: 0,
       grounded: true,
       carryingLootId: null,
+      carryingGnomeId: null,
+      carriedByPlayer: false,
+      launchedMissileTimer: 0,
       bonkTimer: 0,
       waddlePhase: Math.random() * Math.PI * 2,
-      aiState: 'seek',
+      aiState: 'follow',
       aiTargetLootId: null,
-      aiTimer: 0.4 + Math.random() * 0.8,
-      bubbleText: isPlayer ? '' : GNOME_QUIPS_SEEK[Math.floor(Math.random() * GNOME_QUIPS_SEEK.length)],
-      bubbleTimer: isPlayer ? 0 : 3.2 + Math.random() * 2,
+      aiTimer: 1.0 + Math.random() * 1.5,
+      bubbleText: isPlayer ? '' : GNOME_QUIPS_FOLLOW[Math.floor(Math.random() * GNOME_QUIPS_FOLLOW.length)],
+      bubbleTimer: isPlayer ? 0 : 4.0 + Math.random() * 2,
     };
     this.gnomes.push(agent);
     return agent;
@@ -324,9 +356,9 @@ export class HeistEngine {
     for (let i = 0; i < toSpawn; i++) {
       const idx = (currentAi + i) % CREW_NAMES.length;
       const spawnPos = new THREE.Vector3(
-        this.portalPos.x + 2.2 + Math.random() * 2,
+        this.portalPos.x + 2.4 + Math.random() * 2.5,
         0,
-        this.portalPos.z + (Math.random() - 0.5) * 3
+        this.portalPos.z + (Math.random() - 0.5) * 3.5
       );
       const g = this.createGnome(
         CREW_NAMES[idx],
@@ -335,39 +367,115 @@ export class HeistEngine {
         CREW_HATS[idx % CREW_HATS.length],
         CREW_TUNICS[idx % CREW_TUNICS.length]
       );
-      g.bubbleText = 'REINFORCEMENTS HAVE ARRIVED!!';
+      g.bubbleText = 'CHAOS CREW REPORTING!!';
       g.bubbleTimer = 3.5;
       this.spawnBurst(spawnPos, 0x52ff9a, 10);
     }
     this.setAlert(`CHAOS CREW DEPLOYED! ${this.gnomes.length} BURGLARS IN THE ROOM!`, 3.5);
-    audio.playSwap();
+    audio.playHorn();
     this.emitHud();
   }
 
   /**
-   * Drop a Meshy 3D Model (GLB/GLTF/FBX/OBJ) into the room with dramatic 3D hologram drop beam!
+   * [Q] CHAOS HORN — Summons all AI gnomes to charge & steal everything at once!
    */
+  public triggerChaosHorn() {
+    this.stampedeTimer = 14;
+    const p = this.getPlayer();
+    if (p) {
+      p.bubbleText = 'TOOT TOOT!! STEAL EVERYTHING!! 🎺';
+      p.bubbleTimer = 2.8;
+    }
+    for (const g of this.gnomes) {
+      if (!g.isPlayer && !g.carriedByPlayer && !g.carryingLootId) {
+        g.aiState = 'seek';
+        g.aiTargetLootId = null;
+        g.bubbleText = 'CHARGE!! GRAB THE LOOT!!';
+        g.bubbleTimer = 3.0;
+      }
+    }
+    this.registerCombo(1, 'GNOME STAMPEDE!!');
+    this.setAlert('🎺 CHAOS HORN BLOWN! ALL GNOMES STAMPEDING FOR LOOT!', 3.8);
+    audio.playHorn();
+    this.emitHud();
+  }
+
+  /**
+   * GIANT GNOME POTION — Grow 2.3x HUGE for 14 seconds & punt the Roomba!
+   */
+  public activateGiantMode() {
+    this.giantTimer = 14;
+    const p = this.getPlayer();
+    if (p) {
+      p.bubbleText = 'MEGA GNOME MODE!! BOW BEFORE ME!! 🍄';
+      p.bubbleTimer = 3.2;
+      this.spawnBurst(p.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xff006e, 20);
+    }
+    this.camShake = 0.35;
+    this.setAlert('🍄 MEGA GNOME ACTIVATED! PUNT THE ANGRY ROOMBA & SMASH FURNITURE!', 4.5);
+    audio.playGiantMode();
+    this.emitHud();
+  }
+
+  private triggerBossFrenzy() {
+    if (this.frenzyTimer > 4) return;
+    this.frenzyTimer = 15;
+    this.setMonitorPanic(true);
+    this.camShake = 0.42;
+    this.registerCombo(2, 'MONITOR SMASHED!!');
+    this.spawnBurst(this.monitorPos.clone(), 0xef4444, 22);
+    this.setAlert('🚨 BOSS MONITOR SMASHED! 2X CASH FRENZY FOR 15 SECONDS!!', 4.5);
+    audio.playAlarm();
+    for (const g of this.gnomes) {
+      if (!g.isPlayer) {
+        g.bubbleText = 'RUN!! BOSS HEARD US!! 2X CASH!!';
+        g.bubbleTimer = 3.2;
+      }
+    }
+    this.emitHud();
+  }
+
+  private getComboLabel(c: number): string {
+    if (c >= 8) return 'MENACE TO SOCIETY!!';
+    if (c >= 5) return 'UNHINGED CHAOS!';
+    if (c >= 3) return 'CERTIFIED GOBLIN!';
+    if (c >= 2) return 'DOUBLE TROUBLE!';
+    return '';
+  }
+
+  private registerCombo(bonusChaos: number, bannerHint?: string) {
+    this.combo += 1;
+    this.comboTimer = 4.5;
+    this.chaosScore += bonusChaos * 45 * Math.min(5, this.combo);
+    if (this.combo >= 2) {
+      audio.playCombo(this.combo);
+    }
+    if (bannerHint && this.combo >= 3) {
+      this.setAlert(`🔥 ${this.combo}X COMBO · ${this.getComboLabel(this.combo)} (${bannerHint})`, 2.4);
+    }
+  }
+
   public dropCustomLoot(
     asset: LoadedAsset,
     name: string,
     value: number,
-    scaleMultiplier = 1.4
+    scaleMultiplier = 1.6
   ) {
     const mesh = cloneLoadedAsset(asset);
     mesh.scale.multiplyScalar(scaleMultiplier);
 
-    // Measure actual bounds after scale
     const box = new THREE.Box3().setFromObject(mesh);
     const size = new THREE.Vector3();
     box.getSize(size);
-    const radius = Math.max(0.5, Math.min(1.25, Math.max(size.x, size.z) * 0.5));
-    const height = Math.max(0.6, size.y);
+    const radius = Math.max(0.55, Math.min(1.35, Math.max(size.x, size.z) * 0.5));
+    const height = Math.max(0.65, size.y);
 
-    // Drop onto a visible prime spot (alternating between Coworker Desk & Center Coffee Table/Rug)
+    // Drop right in front of the player or onto the coffee table/desk so player can grab it right away!
+    const p = this.getPlayer();
     const spots = [
-      new THREE.Vector3(-1.2 + (Math.random() - 0.5) * 2.5, 6.5, -6.4), // drops onto Giant Desk
-      new THREE.Vector3(0.6 + (Math.random() - 0.5) * 2.0, 6.2, 1.5), // drops onto Coffee Table
-      new THREE.Vector3(-2.5 + (Math.random() - 0.5) * 3.0, 5.8, 4.4), // drops onto Carpet Floor
+      new THREE.Vector3(p ? Math.max(-9, Math.min(9, p.pos.x + 2.2)) : -1.0, 6.2, p ? Math.max(-7, Math.min(7, p.pos.z)) : 1.5),
+      new THREE.Vector3(-1.2 + (Math.random() - 0.5) * 2.5, 6.6, -6.4),
+      new THREE.Vector3(0.6 + (Math.random() - 0.5) * 2.0, 6.2, 1.5),
     ];
     const dropPos = spots[this.meshyLootCount % spots.length];
     this.meshyLootCount += 1;
@@ -375,22 +483,21 @@ export class HeistEngine {
     const item = this.registerLoot(mesh, {
       name: name || asset.name.replace(/\.[^.]+$/, ''),
       value: Math.max(100, Math.round(value)),
-      weight: Math.min(1.7, 0.8 + scaleMultiplier * 0.35),
+      weight: Math.min(1.6, 0.75 + scaleMultiplier * 0.28),
       radius,
       height,
       pos: dropPos,
       isMeshyCustom: true,
       priority: true,
     });
-    item.vel.set(0, -2.5, 0);
+    item.vel.set(0, -3.0, 0);
 
-    // Glowing Cyan/Gold 3D Materialization Hologram Drop Beam!
     const beamMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.85, radius * 1.1, 10, 20, 1, true),
+      new THREE.CylinderGeometry(radius * 0.85, radius * 1.15, 10, 20, 1, true),
       new THREE.MeshBasicMaterial({
         color: 0x00f5d4,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.45,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -399,7 +506,7 @@ export class HeistEngine {
     this.scene.add(beamMesh);
 
     const beamRing = new THREE.Mesh(
-      new THREE.RingGeometry(radius * 0.6, radius * 1.35, 28),
+      new THREE.RingGeometry(radius * 0.6, radius * 1.4, 28),
       new THREE.MeshBasicMaterial({
         color: 0xffd166,
         side: THREE.DoubleSide,
@@ -412,30 +519,23 @@ export class HeistEngine {
     this.scene.add(beamRing);
     this.dropBeams.push({ mesh: beamMesh, ring: beamRing, life: 2.2, maxLife: 2.2 });
 
-    // Cinematic camera focus & shake!
-    this.cinematicFocus.set(dropPos.x, 2.2, dropPos.z);
-    this.cinematicTimer = 2.0;
+    this.cinematicFocus.set(dropPos.x, 2.0, dropPos.z);
+    this.cinematicTimer = 1.6;
     this.camShake = 0.25;
-    this.spawnBurst(new THREE.Vector3(dropPos.x, 3.0, dropPos.z), 0x00f5d4, 18);
+    this.spawnBurst(new THREE.Vector3(dropPos.x, 2.6, dropPos.z), 0x00f5d4, 18);
 
-    // Alert all free AI gnomes to immediately rush the new Meshy 3D target!
-    for (const g of this.gnomes) {
-      if (!g.isPlayer && !g.carryingLootId) {
-        g.aiState = 'seek';
-        g.aiTargetLootId = item.id;
-        g.bubbleText = GNOME_QUIPS_MESHY[Math.floor(Math.random() * GNOME_QUIPS_MESHY.length)];
-        g.bubbleTimer = 4.0;
-      }
+    // Let 1 AI buddy get excited while leaving plenty of time for player to grab it!
+    const aiBuddy = this.gnomes.find((g) => !g.isPlayer && !g.carriedByPlayer && !g.carryingLootId);
+    if (aiBuddy) {
+      aiBuddy.bubbleText = GNOME_QUIPS_MESHY[Math.floor(Math.random() * GNOME_QUIPS_MESHY.length)];
+      aiBuddy.bubbleTimer = 3.8;
     }
 
-    this.setAlert(`MESHY 3D TARGET DROPPED: ${item.name.toUpperCase()} ($${item.value})!`, 4.5);
+    this.setAlert(`📦 MESHY 3D TARGET DROPPED: ${item.name.toUpperCase()} ($${item.value})! PRESS [E] TO GRAB!`, 4.5);
     audio.playMeshyDrop();
     this.emitHud();
   }
 
-  /**
-   * Swap Player or Entire Gnome Crew into a Meshy Auto-Rigged / Custom 3D Character!
-   */
   public applyCustomCharacter(asset: LoadedAsset, label: string, applyToCrew: boolean) {
     this.customCharacterAsset = asset;
     this.customAppliesToCrew = applyToCrew;
@@ -507,18 +607,26 @@ export class HeistEngine {
     this.loots = [];
     for (const g of this.gnomes) {
       g.carryingLootId = null;
+      g.carryingGnomeId = null;
+      g.carriedByPlayer = false;
       g.aiTargetLootId = null;
+      g.aiState = 'follow';
       if (g.isPlayer) {
-        g.pos.set(-4.5, 0, 1.8);
+        g.pos.set(-4.2, 0, 2.0);
         g.vel.set(0, 0, 0);
       }
     }
     this.cash = 0;
     this.stolenCount = 0;
     this.chaosScore = 0;
+    this.combo = 0;
+    this.frenzyTimer = 0;
+    this.giantTimer = 0;
+    this.stampedeTimer = 0;
+    this.setMonitorPanic(false);
     this.noiseLevel = 0;
     this.spawnInitialLoot();
-    this.setAlert('ROOM RESTOCKED! READY FOR ANOTHER HEIST TAKE!', 3.5);
+    this.setAlert('ROOM RESTOCKED! PRESS [E] TO GRAB LOOT OR BUDDIES, [F] TO YEET!', 4.0);
     audio.playSwap();
     this.emitHud();
   }
@@ -539,20 +647,25 @@ export class HeistEngine {
       ) {
         return;
       }
-      const k = e.key.toLowerCase();
-      this.keys.add(k);
-      if (k === ' ') {
+      // Track physical key codes so Chinese IME NEVER breaks WASD / E / F / Q / Space!
+      this.codes.add(e.code);
+      if (e.code === 'Space') {
         e.preventDefault();
         this.playerJump();
-      } else if (k === 'e') {
+      } else if (e.code === 'KeyE') {
+        e.preventDefault();
         this.playerGrabOrDrop();
-      } else if (k === 'f') {
+      } else if (e.code === 'KeyF') {
+        e.preventDefault();
         this.playerYeet();
+      } else if (e.code === 'KeyQ') {
+        e.preventDefault();
+        this.triggerChaosHorn();
       }
     });
 
     window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.key.toLowerCase());
+      this.codes.delete(e.code);
     });
 
     const el = this.renderer.domElement;
@@ -562,6 +675,7 @@ export class HeistEngine {
         return;
       }
       this.isOrbiting = true;
+      this.pointerMoved = false;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
     });
@@ -569,12 +683,22 @@ export class HeistEngine {
       if (!this.isOrbiting) return;
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
+      if (Math.hypot(dx, dy) > 5) this.pointerMoved = true;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
       this.camYaw -= dx * 0.0065;
       this.camPitch = Math.max(0.22, Math.min(1.15, this.camPitch + dy * 0.005));
     });
-    window.addEventListener('pointerup', () => {
+    window.addEventListener('pointerup', (e) => {
+      if (this.isOrbiting && !this.pointerMoved && e.button === 0 && e.target === el) {
+        // Quick left-click on canvas ALSO grabs or yeets so mouse-first players love it!
+        const p = this.getPlayer();
+        if (p && (p.carryingLootId || p.carryingGnomeId)) {
+          this.playerYeet();
+        } else {
+          this.playerGrabOrDrop();
+        }
+      }
       this.isOrbiting = false;
     });
     el.addEventListener(
@@ -603,22 +727,81 @@ export class HeistEngine {
   private playerJump() {
     const p = this.getPlayer();
     if (!p || !p.grounded || p.bonkTimer > 0) return;
-    p.vel.y = p.carryingLootId ? 7.6 : 8.8;
+    p.vel.y = this.giantTimer > 0 ? 11.2 : p.carryingLootId ? 8.4 : 9.4;
     p.grounded = false;
     audio.playJump();
+  }
+
+  /**
+   * Finds the best grab target around the player:
+   * 1) Free loot within generous 4.2m horizontal & 2.4m vertical reach
+   * 2) Snatchable loot off a nearby AI gnome's head!
+   * 3) An AI gnome buddy you can pick up & YEET like a bowling ball!
+   */
+  private findPlayerGrabTarget(p: GnomeAgent):
+    | { kind: 'loot'; loot: LootItem; pos: THREE.Vector3 }
+    | { kind: 'snatch'; loot: LootItem; fromGnome: GnomeAgent; pos: THREE.Vector3 }
+    | { kind: 'gnome'; gnome: GnomeAgent; pos: THREE.Vector3 }
+    | null {
+    const reachH = this.giantTimer > 0 ? 5.8 : 4.2;
+    const reachV = this.giantTimer > 0 ? 3.5 : 2.5;
+
+    // 1. Free loot first!
+    let bestLoot: LootItem | null = null;
+    let bestDist = Infinity;
+    for (const l of this.loots) {
+      if (l.stolen || l.carrierId) continue;
+      const dh = Math.hypot(l.mesh.position.x - p.pos.x, l.mesh.position.z - p.pos.z);
+      const dv = Math.abs(l.mesh.position.y - p.pos.y);
+      if (dh <= reachH && dv <= reachV && dh < bestDist) {
+        bestDist = dh;
+        bestLoot = l;
+      }
+    }
+    if (bestLoot) {
+      return { kind: 'loot', loot: bestLoot, pos: bestLoot.mesh.position };
+    }
+
+    // 2. Snatch loot straight off an AI buddy!
+    for (const g of this.gnomes) {
+      if (g.isPlayer || !g.carryingLootId) continue;
+      const dh = Math.hypot(g.pos.x - p.pos.x, g.pos.z - p.pos.z);
+      if (dh <= 3.8) {
+        const loot = this.loots.find((l) => l.id === g.carryingLootId && !l.stolen);
+        if (loot) return { kind: 'snatch', loot, fromGnome: g, pos: g.pos };
+      }
+    }
+
+    // 3. Pick up a nearby AI Gnome Buddy to YEET them!
+    let bestBuddy: GnomeAgent | null = null;
+    let bestBuddyDist = Infinity;
+    for (const g of this.gnomes) {
+      if (g.isPlayer || g.carriedByPlayer || g.launchedMissileTimer > 0) continue;
+      const dh = Math.hypot(g.pos.x - p.pos.x, g.pos.z - p.pos.z);
+      if (dh <= 3.6 && dh < bestBuddyDist) {
+        bestBuddyDist = dh;
+        bestBuddy = g;
+      }
+    }
+    if (bestBuddy) {
+      return { kind: 'gnome', gnome: bestBuddy, pos: bestBuddy.pos };
+    }
+
+    return null;
   }
 
   public playerGrabOrDrop() {
     const p = this.getPlayer();
     if (!p || p.bonkTimer > 0) return;
 
+    // Drop carried loot
     if (p.carryingLootId) {
       const loot = this.loots.find((l) => l.id === p.carryingLootId);
       if (loot) {
         loot.carrierId = null;
         const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
-        loot.mesh.position.copy(p.pos).addScaledVector(fwd, 1.0).add(new THREE.Vector3(0, 0.5, 0));
-        loot.vel.copy(fwd).multiplyScalar(2.4).add(new THREE.Vector3(0, 1.5, 0));
+        loot.mesh.position.copy(p.pos).addScaledVector(fwd, 1.1).add(new THREE.Vector3(0, 0.5, 0));
+        loot.vel.copy(fwd).multiplyScalar(2.6).add(new THREE.Vector3(0, 1.8, 0));
       }
       p.carryingLootId = null;
       audio.playClatter();
@@ -626,46 +809,126 @@ export class HeistEngine {
       return;
     }
 
-    const nearest = this.findNearestFreeLoot(p.pos, 2.5);
-    if (nearest) {
-      nearest.carrierId = p.id;
-      p.carryingLootId = nearest.id;
-      this.addNoise(10);
-      p.bubbleText = nearest.isMeshyCustom ? 'GOT THE MESHY LOOT!!' : `STOLE ${nearest.name.toUpperCase()}!`;
-      p.bubbleTimer = 2.6;
-      audio.playGrab();
+    // Drop carried gnome buddy gently
+    if (p.carryingGnomeId) {
+      const buddy = this.gnomes.find((g) => g.id === p.carryingGnomeId);
+      if (buddy) {
+        buddy.carriedByPlayer = false;
+        const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+        buddy.pos.copy(p.pos).addScaledVector(fwd, 1.2).add(new THREE.Vector3(0, 0.4, 0));
+        buddy.vel.set(fwd.x * 2, 2.2, fwd.z * 2);
+        buddy.bubbleText = 'PHEW! THOUGHT YOU WOULD YEET ME!';
+        buddy.bubbleTimer = 2.4;
+      }
+      p.carryingGnomeId = null;
+      audio.playClatter();
       this.emitHud();
+      return;
     }
+
+    // Grab nearest target!
+    const target = this.findPlayerGrabTarget(p);
+    if (!target) {
+      p.bubbleText = 'WALK CLOSER TO LOOT OR A GNOME!';
+      p.bubbleTimer = 1.6;
+      return;
+    }
+
+    if (target.kind === 'loot') {
+      target.loot.carrierId = p.id;
+      p.carryingLootId = target.loot.id;
+      this.addNoise(10);
+      p.bubbleText = target.loot.isMeshyCustom
+        ? 'GOT THE MESHY LOOT!!'
+        : `GOT ${target.loot.name.toUpperCase()}!`;
+      p.bubbleTimer = 2.4;
+      // Easter egg: grabbing a Toaster launches golden toast burst!
+      if (target.loot.name.toLowerCase().includes('toaster')) {
+        this.spawnBurst(target.loot.mesh.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xd68c45, 14);
+        p.bubbleText = 'HOT TOAST POPPED OUT!! 🍞';
+      }
+      audio.playGrab();
+    } else if (target.kind === 'snatch') {
+      target.fromGnome.carryingLootId = null;
+      target.fromGnome.bubbleText = 'HEY!! THAT WAS MINE!!';
+      target.fromGnome.bubbleTimer = 2.5;
+      target.loot.carrierId = p.id;
+      p.carryingLootId = target.loot.id;
+      p.bubbleText = 'YOINK!! BOSS PRIVILEGE!';
+      p.bubbleTimer = 2.2;
+      this.registerCombo(1, 'YOINKED FROM BUDDY!');
+      audio.playGrab();
+    } else if (target.kind === 'gnome') {
+      target.gnome.carriedByPlayer = true;
+      target.gnome.carryingLootId = null;
+      p.carryingGnomeId = target.gnome.id;
+      target.gnome.bubbleText = 'WAIT!! PUT ME DOWN!! 😱';
+      target.gnome.bubbleTimer = 3.0;
+      p.bubbleText = `HOISTED ${target.gnome.name.toUpperCase()}! PRESS [F] TO YEET!`;
+      p.bubbleTimer = 2.5;
+      audio.playGrab();
+    }
+    this.emitHud();
   }
 
   public playerYeet() {
     const p = this.getPlayer();
-    if (!p || !p.carryingLootId) return;
-    const loot = this.loots.find((l) => l.id === p.carryingLootId);
-    if (!loot) return;
+    if (!p) return;
 
-    loot.carrierId = null;
-    p.carryingLootId = null;
-    const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
-    loot.mesh.position.copy(p.pos).addScaledVector(fwd, 0.9).add(new THREE.Vector3(0, 1.15, 0));
-    loot.vel.copy(fwd).multiplyScalar(10.5 / Math.sqrt(loot.weight)).add(new THREE.Vector3(0, 5.2, 0));
-    loot.rotVel.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
-    this.addNoise(22);
-    this.chaosScore += 50;
-    p.bubbleText = 'YEET!!';
-    p.bubbleTimer = 1.6;
-    audio.playYeet();
-    this.emitHud();
+    // 1. YEET a carried AI Gnome Buddy like a screaming bowling ball!!
+    if (p.carryingGnomeId) {
+      const buddy = this.gnomes.find((g) => g.id === p.carryingGnomeId);
+      p.carryingGnomeId = null;
+      if (buddy) {
+        buddy.carriedByPlayer = false;
+        buddy.launchedMissileTimer = 1.8;
+        const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+        buddy.pos.copy(p.pos).addScaledVector(fwd, 1.0).add(new THREE.Vector3(0, 1.1, 0));
+        const power = this.giantTimer > 0 ? 18 : 13.8;
+        buddy.vel.set(fwd.x * power, 6.8, fwd.z * power);
+        buddy.grounded = false;
+        buddy.bubbleText = 'WEEEEEEE!! TELL MY WIFE I LOVE HER!!';
+        buddy.bubbleTimer = 2.8;
+        p.bubbleText = 'GNOME BOWLING BALL LAUNCHED!! 🎳';
+        p.bubbleTimer = 2.2;
+        this.registerCombo(2, 'GNOME YEETED!!');
+        this.camShake = 0.22;
+        audio.playGnomeScream();
+        audio.playYeet();
+      }
+      this.emitHud();
+      return;
+    }
+
+    // 2. YEET carried giant loot!
+    if (p.carryingLootId) {
+      const loot = this.loots.find((l) => l.id === p.carryingLootId);
+      p.carryingLootId = null;
+      if (loot) {
+        loot.carrierId = null;
+        const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+        loot.mesh.position.copy(p.pos).addScaledVector(fwd, 0.9).add(new THREE.Vector3(0, 1.25, 0));
+        const power = (this.giantTimer > 0 ? 16 : 12.2) / Math.sqrt(loot.weight);
+        loot.vel.copy(fwd).multiplyScalar(power).add(new THREE.Vector3(0, 5.8, 0));
+        loot.rotVel.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
+        this.addNoise(20);
+        this.registerCombo(1, 'MEGA YEET!');
+        p.bubbleText = 'YEET!! 💥';
+        p.bubbleTimer = 1.6;
+        audio.playYeet();
+      }
+      this.emitHud();
+    }
   }
 
-  private findNearestFreeLoot(pos: THREE.Vector3, maxDist: number, preferPriority = false): LootItem | null {
+  private findNearestFloorOrPriorityLoot(pos: THREE.Vector3, allowElevated: boolean): LootItem | null {
     let best: LootItem | null = null;
     let bestScore = Infinity;
     for (const l of this.loots) {
       if (l.stolen || l.carrierId) continue;
+      if (!allowElevated && l.mesh.position.y > 0.6 && !l.priority) continue;
       const d = pos.distanceTo(l.mesh.position);
-      if (d > maxDist) continue;
-      const score = preferPriority && l.priority ? d * 0.2 : d;
+      const score = l.priority ? d * 0.25 : d;
       if (score < bestScore) {
         bestScore = score;
         best = l;
@@ -678,7 +941,7 @@ export class HeistEngine {
     let h = 0;
     for (const pl of this.platforms) {
       if (x >= pl.minX - 0.25 && x <= pl.maxX + 0.25 && z >= pl.minZ - 0.25 && z <= pl.maxZ + 0.25) {
-        if (currentY >= pl.topY - 0.62) {
+        if (currentY >= pl.topY - 0.65) {
           h = Math.max(h, pl.topY);
         }
       }
@@ -691,7 +954,7 @@ export class HeistEngine {
   }
 
   private spawnBurst(pos: THREE.Vector3, color: number, count = 12) {
-    const geo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+    const geo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
     const mat = new THREE.MeshBasicMaterial({ color });
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(geo, mat);
@@ -700,11 +963,11 @@ export class HeistEngine {
       this.particles.push({
         mesh: m,
         vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 7,
-          3 + Math.random() * 5,
-          (Math.random() - 0.5) * 7
+          (Math.random() - 0.5) * 8,
+          3.5 + Math.random() * 5.5,
+          (Math.random() - 0.5) * 8
         ),
-        life: 0.55 + Math.random() * 0.45,
+        life: 0.55 + Math.random() * 0.5,
       });
     }
   }
@@ -730,8 +993,24 @@ export class HeistEngine {
     this.noiseLevel = Math.max(0, this.noiseLevel - dt * 5.5);
     if (this.alertTimer > 0) this.alertTimer = Math.max(0, this.alertTimer - dt);
     if (this.camShake > 0) this.camShake = Math.max(0, this.camShake - dt * 1.4);
+    if (this.stampedeTimer > 0) this.stampedeTimer = Math.max(0, this.stampedeTimer - dt);
 
-    // Pulse green portal ring
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+
+    if (this.frenzyTimer > 0) {
+      this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
+      if (this.frenzyTimer <= 0) this.setMonitorPanic(false);
+    }
+
+    if (this.giantTimer > 0) {
+      this.giantTimer = Math.max(0, this.giantTimer - dt);
+    }
+
+    // Spin floor turbo fan + pulse exit portal
+    this.fanBlades.rotation.y += dt * 14;
     const pScale = 1 + Math.sin(this.time * 4) * 0.06;
     this.portalRing.scale.set(pScale, pScale, 1);
 
@@ -743,27 +1022,67 @@ export class HeistEngine {
     }
     this.updateLoots(dt);
     this.updateKnockProps(dt);
+    this.updateGrabHalo();
     this.updateEffects(dt);
     this.updateCamera(dt);
     this.updateSpeechBubbles();
 
     this.hudTimer += dt;
-    if (this.hudTimer >= 0.15) {
+    if (this.hudTimer >= 0.14) {
       this.hudTimer = 0;
       this.emitHud();
     }
   }
 
-  private updateRoomba(dt: number) {
-    // Angry Roomba hunts the loudest / carrying floor gnome, or patrols a figure-8!
-    let targetX = Math.sin(this.time * 0.42) * 7.2;
-    let targetZ = Math.cos(this.time * 0.65) * 5.6 - 0.5;
+  private updateGrabHalo() {
+    const p = this.getPlayer();
+    if (!p || p.carryingLootId || p.carryingGnomeId) {
+      this.grabHalo.visible = false;
+      return;
+    }
+    const target = this.findPlayerGrabTarget(p);
+    if (!target) {
+      this.grabHalo.visible = false;
+      return;
+    }
+    this.grabHalo.visible = true;
+    this.grabHalo.position.set(target.pos.x, target.pos.y + 0.09, target.pos.z);
+    const pulse = 1 + Math.sin(this.time * 7) * 0.12;
+    this.grabHalo.scale.set(pulse, pulse, 1);
+    const mat = this.grabHalo.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(target.kind === 'gnome' ? 0xff4d6d : target.kind === 'snatch' ? 0x00f5d4 : 0xffef40);
+  }
 
-    if (this.noiseLevel > 28) {
+  private updateRoomba(dt: number) {
+    if (this.roombaStunTimer > 0) {
+      this.roombaStunTimer = Math.max(0, this.roombaStunTimer - dt);
+      this.roombaVel.y -= 20 * dt;
+      this.roomba.position.addScaledVector(this.roombaVel, dt);
+      this.roomba.rotation.x += dt * 7;
+      this.roomba.rotation.z += dt * 5;
+      if (this.roomba.position.y < 0) {
+        this.roomba.position.y = 0;
+        this.roombaVel.y = Math.abs(this.roombaVel.y) > 2 ? -this.roombaVel.y * 0.4 : 0;
+        this.roombaVel.x *= 0.85;
+        this.roombaVel.z *= 0.85;
+      }
+      this.roomba.position.x = Math.max(-12, Math.min(12, this.roomba.position.x));
+      this.roomba.position.z = Math.max(-10, Math.min(10, this.roomba.position.z));
+      if (this.roombaStunTimer <= 0) {
+        this.roomba.rotation.x = 0;
+        this.roomba.rotation.z = 0;
+      }
+      return;
+    }
+
+    let targetX = Math.sin(this.time * 0.42) * 7.2;
+    let targetZ = Math.cos(this.time * 0.65) * 5.4 - 0.4;
+
+    if (this.noiseLevel > 26 || this.frenzyTimer > 0) {
       let loudest: GnomeAgent | null = null;
-      let minDist = 11;
+      let minDist = 11.5;
       for (const g of this.gnomes) {
-        if (g.pos.y > 0.6 || g.bonkTimer > 0) continue;
+        if (g.pos.y > 0.6 || g.bonkTimer > 0 || g.carriedByPlayer) continue;
         const d = g.pos.distanceTo(this.roomba.position);
         if (d < minDist && (g.carryingLootId || g.isPlayer)) {
           minDist = d;
@@ -780,38 +1099,52 @@ export class HeistEngine {
     const dz = targetZ - this.roomba.position.z;
     const dist = Math.hypot(dx, dz);
     if (dist > 0.25) {
-      const spd = this.noiseLevel > 35 ? this.roombaSpeed * 1.35 : this.roombaSpeed;
+      const spd = this.frenzyTimer > 0 ? this.roombaSpeed * 1.45 : this.noiseLevel > 35 ? this.roombaSpeed * 1.25 : this.roombaSpeed;
       this.roomba.position.x += (dx / dist) * spd * dt;
       this.roomba.position.z += (dz / dist) * spd * dt;
       this.roombaAngle = Math.atan2(dx, dz);
       this.roomba.rotation.y = this.roombaAngle;
     }
 
-    // Check comedic BONK collision with floor gnomes!
     for (const g of this.gnomes) {
-      if (g.bonkTimer > 0 || g.pos.y > 0.75) continue;
+      if (g.bonkTimer > 0 || g.pos.y > 0.8 || g.carriedByPlayer) continue;
       const d = Math.hypot(g.pos.x - this.roomba.position.x, g.pos.z - this.roomba.position.z);
-      if (d < 1.35) {
-        const pushX = (g.pos.x - this.roomba.position.x) / Math.max(0.1, d);
-        const pushZ = (g.pos.z - this.roomba.position.z) / Math.max(0.1, d);
-        g.vel.set(pushX * 10, 6.2, pushZ * 10);
+      const hitR = g.isPlayer && this.giantTimer > 0 ? 2.1 : 1.3;
+      if (d < hitR) {
+        const pushX = (this.roomba.position.x - g.pos.x) / Math.max(0.1, d);
+        const pushZ = (this.roomba.position.z - g.pos.z) / Math.max(0.1, d);
+
+        // GIANT GNOME OR YEETED GNOME MISSILE PUNTS THE ROOMBA ACROSS THE CEILING!!
+        if ((g.isPlayer && this.giantTimer > 0) || g.launchedMissileTimer > 0) {
+          this.roombaStunTimer = 3.2;
+          this.roombaVel.set(pushX * 16, 10.5, pushZ * 16);
+          this.registerCombo(3, 'ROOMBA PUNTED!!');
+          this.camShake = 0.4;
+          this.spawnBurst(this.roomba.position.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xff2a55, 18);
+          this.setAlert('💥 ROOMBA PUNTED ACROSS THE ROOM!! +500 CHAOS!', 3.2);
+          audio.playBoing();
+          audio.playBonk();
+          continue;
+        }
+
+        g.vel.set(-pushX * 10, 6.4, -pushZ * 10);
         g.grounded = false;
-        g.bonkTimer = 1.1;
+        g.bonkTimer = 1.0;
         g.bubbleText = 'BONK!! ANGRY ROOMBA!!';
         g.bubbleTimer = 2.4;
         if (g.carryingLootId) {
           const loot = this.loots.find((l) => l.id === g.carryingLootId);
           if (loot) {
             loot.carrierId = null;
-            loot.vel.set(-pushX * 4, 5.2, -pushZ * 4);
+            loot.vel.set(pushX * 4, 5.2, pushZ * 4);
             loot.rotVel.set(5, 6, 4);
           }
           g.carryingLootId = null;
         }
         this.chaosScore += 75;
         if (g.isPlayer) {
-          this.camShake = 0.3;
-          this.setAlert('BONKED BY THE ANGRY ROOMBA! CLIMB FURNITURE TO DODGE!', 3.0);
+          this.camShake = 0.28;
+          this.setAlert('BONKED BY THE ANGRY ROOMBA! USE MEGA GNOME OR BOUNCE PADS!', 3.0);
         }
         this.spawnBurst(g.pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 0xff2a55, 10);
         audio.playBonk();
@@ -823,23 +1156,28 @@ export class HeistEngine {
     if (p.bonkTimer > 0) p.bonkTimer = Math.max(0, p.bonkTimer - dt);
     if (p.bubbleTimer > 0) p.bubbleTimer = Math.max(0, p.bubbleTimer - dt);
 
+    // Smooth scale transition for Mega Gnome mode!
+    const targetScale = this.giantTimer > 0 ? 2.25 : 1.0;
+    const s = p.root.scale.x + (targetScale - p.root.scale.x) * Math.min(1, dt * 8);
+    p.root.scale.setScalar(s);
+
     let ix = 0;
     let iz = 0;
-    if (this.keys.has('w') || this.keys.has('arrowup')) iz -= 1;
-    if (this.keys.has('s') || this.keys.has('arrowdown')) iz += 1;
-    if (this.keys.has('a') || this.keys.has('arrowleft')) ix -= 1;
-    if (this.keys.has('d') || this.keys.has('arrowright')) ix += 1;
+    if (this.codes.has('KeyW') || this.codes.has('ArrowUp')) iz -= 1;
+    if (this.codes.has('KeyS') || this.codes.has('ArrowDown')) iz += 1;
+    if (this.codes.has('KeyA') || this.codes.has('ArrowLeft')) ix -= 1;
+    if (this.codes.has('KeyD') || this.codes.has('ArrowRight')) ix += 1;
 
     if (p.bonkTimer <= 0) {
       const carry = this.loots.find((l) => l.id === p.carryingLootId);
-      const sprint = this.keys.has('shift') ? 1.4 : 1.0;
-      const baseSpeed = (carry ? 5.2 / Math.sqrt(carry.weight) : 6.6) * sprint;
+      const sprint = this.codes.has('ShiftLeft') || this.codes.has('ShiftRight') ? 1.42 : 1.0;
+      const giantBoost = this.giantTimer > 0 ? 1.25 : 1.0;
+      const baseSpeed = (carry ? 5.6 / Math.sqrt(carry.weight) : 7.0) * sprint * giantBoost;
 
       if (ix !== 0 || iz !== 0) {
         const len = Math.hypot(ix, iz);
         ix /= len;
         iz /= len;
-        // Camera-relative movement
         const sinY = Math.sin(this.camYaw);
         const cosY = Math.cos(this.camYaw);
         const moveX = ix * cosY + iz * sinY;
@@ -850,7 +1188,7 @@ export class HeistEngine {
         let diff = targetYaw - p.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        p.yaw += diff * Math.min(1, dt * 14);
+        p.yaw += diff * Math.min(1, dt * 15);
         if (sprint > 1.1) this.addNoise(dt * 4);
       } else {
         p.vel.x *= Math.max(0, 1 - dt * 12);
@@ -859,46 +1197,70 @@ export class HeistEngine {
     }
 
     this.integrateGnomePhysics(p, dt);
+    this.checkRoomGimmicksForGnome(p, dt);
   }
 
   private updateAiGnome(g: GnomeAgent, dt: number) {
+    if (g.bubbleTimer > 0) g.bubbleTimer = Math.max(0, g.bubbleTimer - dt);
+
+    // Carried overhead by player!
+    if (g.carriedByPlayer) {
+      const p = this.getPlayer();
+      if (p) {
+        const lift = this.giantTimer > 0 ? 2.8 : 1.25;
+        g.pos.set(p.pos.x, p.pos.y + lift, p.pos.z);
+        g.root.position.copy(g.pos);
+        g.root.rotation.y = p.yaw + Math.PI;
+        g.visual.rotation.z = Math.sin(this.time * 22) * 0.4; // kicking furiously!
+      }
+      return;
+    }
+
+    // Flying as a YEETED GNOME BOWLING BALL!
+    if (g.launchedMissileTimer > 0) {
+      g.launchedMissileTimer = Math.max(0, g.launchedMissileTimer - dt);
+      this.integrateGnomePhysics(g, dt);
+      g.visual.rotation.x += dt * 14;
+      // Check smashing into Giant Monitor!
+      if (g.pos.distanceTo(this.monitorPos) < 2.6) {
+        this.triggerBossFrenzy();
+        g.vel.z = 5;
+        g.vel.y = 4;
+      }
+      // Knock over any free loot on collision!
+      for (const l of this.loots) {
+        if (l.stolen || l.carrierId) continue;
+        if (g.pos.distanceTo(l.mesh.position) < l.radius + 1.0) {
+          l.vel.set((Math.random() - 0.5) * 8, 5.5, 6);
+          l.rotVel.set(7, 6, 7);
+          this.registerCombo(1, 'GNOME BOWLING STRIKE!');
+          audio.playClatter();
+        }
+      }
+      if (g.launchedMissileTimer <= 0) g.visual.rotation.x = 0;
+      return;
+    }
+
     if (g.bonkTimer > 0) {
       g.bonkTimer = Math.max(0, g.bonkTimer - dt);
       this.integrateGnomePhysics(g, dt);
       return;
     }
-    if (g.bubbleTimer > 0) g.bubbleTimer = Math.max(0, g.bubbleTimer - dt);
-    g.aiTimer -= dt;
 
-    // Dodge Roomba if close on floor
-    const roombaDist = Math.hypot(g.pos.x - this.roomba.position.x, g.pos.z - this.roomba.position.z);
-    if (roombaDist < 2.8 && g.pos.y < 0.5) {
-      const fx = (g.pos.x - this.roomba.position.x) / Math.max(0.1, roombaDist);
-      const fz = (g.pos.z - this.roomba.position.z) / Math.max(0.1, roombaDist);
-      g.vel.x = fx * 5.8;
-      g.vel.z = fz * 5.8;
-      g.yaw = Math.atan2(fx, fz);
-      if (g.grounded && Math.random() < dt * 2.5) {
-        g.vel.y = 7.2;
-        g.grounded = false;
-      }
-      this.integrateGnomePhysics(g, dt);
-      return;
-    }
+    const p = this.getPlayer();
 
-    // Carrying loot? Haul directly to Escape Gnome-Hole!
+    // Carrying loot? Haul slowly & comically to Escape Gnome-Hole!
     if (g.carryingLootId) {
       const dx = this.portalPos.x + 0.6 - g.pos.x;
       const dz = this.portalPos.z - g.pos.z;
       const d = Math.hypot(dx, dz);
-      const spd = 4.1;
+      const spd = 3.2; // slower so player can even snatch it or cheer them on!
       if (d > 0.6) {
         g.vel.x = (dx / d) * spd;
         g.vel.z = (dz / d) * spd;
         g.yaw = Math.atan2(dx, dz);
       }
       if (d < 2.1) {
-        // Toss loot into the portal!
         const loot = this.loots.find((l) => l.id === g.carryingLootId);
         if (loot) {
           loot.carrierId = null;
@@ -907,17 +1269,24 @@ export class HeistEngine {
         }
         g.carryingLootId = null;
         g.aiTargetLootId = null;
-        g.aiState = 'seek';
+        g.aiState = 'follow';
       }
       this.integrateGnomePhysics(g, dt);
+      this.checkRoomGimmicksForGnome(g, dt);
       return;
     }
 
-    // Seek loot (strongly prefers freshly dropped Meshy loot!)
-    let target = this.loots.find((l) => l.id === g.aiTargetLootId && !l.stolen && !l.carrierId) ?? null;
-    if (!target) {
-      target = this.findNearestFreeLoot(g.pos, 30, true);
-      g.aiTargetLootId = target?.id ?? null;
+    // Smart pacing: for the first 7 seconds (unless player blows [Q] Horn!), AI acts as cheerful henchmen following player!
+    const stampeding = this.stampedeTimer > 0;
+    const allowStealing = stampeding || this.time > 7.5;
+
+    let target: LootItem | null = null;
+    if (allowStealing) {
+      target = this.loots.find((l) => l.id === g.aiTargetLootId && !l.stolen && !l.carrierId) ?? null;
+      if (!target) {
+        target = this.findNearestFloorOrPriorityLoot(g.pos, stampeding);
+        g.aiTargetLootId = target?.id ?? null;
+      }
     }
 
     if (target) {
@@ -928,40 +1297,76 @@ export class HeistEngine {
       const dz = tz - g.pos.z;
       const d = Math.hypot(dx, dz);
 
-      if (d > 1.2) {
-        g.vel.x = (dx / d) * 5.0;
-        g.vel.z = (dz / d) * 5.0;
+      if (d > 1.25) {
+        const spd = stampeding ? 5.2 : 3.6;
+        g.vel.x = (dx / d) * spd;
+        g.vel.z = (dz / d) * spd;
         g.yaw = Math.atan2(dx, dz);
-        // Hop up onto tables/desk when close to elevated loot!
         if (ty > g.pos.y + 0.4 && d < 3.6 && g.grounded) {
           g.vel.y = 8.4;
           g.grounded = false;
         }
       } else {
-        // Grab the loot!
         target.carrierId = g.id;
         g.carryingLootId = target.id;
         g.aiState = 'haul';
         g.bubbleText = target.isMeshyCustom
           ? `STEALING ${target.name.toUpperCase()}!!`
           : GNOME_QUIPS_HAUL[Math.floor(Math.random() * GNOME_QUIPS_HAUL.length)];
-        g.bubbleTimer = 3.2;
+        g.bubbleTimer = 3.0;
         audio.playGrab();
       }
-    } else {
-      // Celebratory victory dance when room is cleared!
-      g.vel.x *= 0.9;
-      g.vel.z *= 0.9;
-      g.yaw += dt * 3;
-      if (g.grounded && Math.random() < dt * 2) {
-        g.vel.y = 6.2;
-        g.grounded = false;
-        g.bubbleText = 'WE ROBBED THE WHOLE ROOM!! 🎉';
-        g.bubbleTimer = 3.0;
+    } else if (p) {
+      // Follow player playfully at a cozy ring distance so player can easily grab & YEET them!
+      const dx = p.pos.x - g.pos.x;
+      const dz = p.pos.z - g.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 3.2) {
+        g.vel.x = (dx / d) * 4.2;
+        g.vel.z = (dz / d) * 4.2;
+        g.yaw = Math.atan2(dx, dz);
+      } else {
+        g.vel.x *= 0.85;
+        g.vel.z *= 0.85;
+        g.yaw = Math.atan2(dx, dz);
+        if (g.grounded && Math.random() < dt * 0.6) {
+          g.vel.y = 5.0;
+          g.grounded = false;
+        }
       }
     }
 
     this.integrateGnomePhysics(g, dt);
+    this.checkRoomGimmicksForGnome(g, dt);
+  }
+
+  private checkRoomGimmicksForGnome(g: GnomeAgent, dt: number) {
+    // 1. Bouncy Trampoline Cushions -> BOING straight onto the desk or sofa!
+    for (const pad of this.bouncePads) {
+      const dh = Math.hypot(g.pos.x - pad.pos.x, g.pos.z - pad.pos.z);
+      if (dh < pad.radius && g.pos.y < pad.pos.y + 0.65 && g.vel.y <= 1.0) {
+        g.vel.y = pad.power;
+        g.grounded = false;
+        g.bubbleText = 'BOING!! 🚀';
+        g.bubbleTimer = 1.6;
+        pad.mesh.scale.set(1.25, 0.65, 1.25);
+        this.spawnBurst(pad.pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xffef62, 10);
+        audio.playBoing();
+      }
+      pad.mesh.scale.lerp(new THREE.Vector3(1, 1, 1), Math.min(1, dt * 10));
+    }
+
+    // 2. Spinning Turbo Floor Fan -> blasts gnomes toward the green LOOT EXIT!
+    const dFan = Math.hypot(g.pos.x - this.fanPos.x, g.pos.z - this.fanPos.z);
+    if (dFan < 1.45 && g.pos.y < 1.2) {
+      g.vel.x = -12.5;
+      g.vel.y = 7.2;
+      g.vel.z = -1.2;
+      g.grounded = false;
+      g.bubbleText = 'TURBO WIND BOOST!! 💨';
+      g.bubbleTimer = 1.8;
+      audio.playYeet();
+    }
   }
 
   private integrateGnomePhysics(g: GnomeAgent, dt: number) {
@@ -970,7 +1375,6 @@ export class HeistEngine {
     g.pos.z += g.vel.z * dt;
     g.pos.y += g.vel.y * dt;
 
-    // Room bounds
     g.pos.x = Math.max(-12.8, Math.min(12.8, g.pos.x));
     g.pos.z = Math.max(-10.8, Math.min(10.8, g.pos.z));
 
@@ -988,15 +1392,17 @@ export class HeistEngine {
   }
 
   private animateGnomeVisual(g: GnomeAgent, dt: number) {
+    if (g.carriedByPlayer || g.launchedMissileTimer > 0) return;
+
     const horizSpeed = Math.hypot(g.vel.x, g.vel.z);
     if (g.mixer) {
       g.mixer.update(dt * Math.max(0.35, horizSpeed * 0.35));
     }
 
+    const carrying = Boolean(g.carryingLootId || g.carryingGnomeId);
     if (horizSpeed > 0.35 && g.grounded) {
-      g.waddlePhase += dt * (g.carryingLootId ? 10 : 14);
-      // Hilarious cartoon gnome side-to-side waddle!
-      g.visual.rotation.z = Math.sin(g.waddlePhase) * (g.carryingLootId ? 0.19 : 0.12);
+      g.waddlePhase += dt * (carrying ? 10 : 14);
+      g.visual.rotation.z = Math.sin(g.waddlePhase) * (carrying ? 0.2 : 0.12);
       g.visual.position.y = Math.abs(Math.sin(g.waddlePhase)) * 0.1;
     } else if (g.bonkTimer > 0) {
       g.visual.rotation.z = Math.sin(this.time * 24) * 0.55;
@@ -1006,17 +1412,16 @@ export class HeistEngine {
       g.visual.position.y *= 0.85;
     }
 
-    // Articulated arms for default gnome mesh
     const ud = g.visual.userData as {
       leftArmPivot?: THREE.Group;
       rightArmPivot?: THREE.Group;
       hatPivot?: THREE.Group;
     };
     if (ud.leftArmPivot && ud.rightArmPivot) {
-      const targetArmX = g.carryingLootId ? -2.75 : Math.sin(g.waddlePhase) * 0.5 * Math.min(1, horizSpeed / 4);
+      const targetArmX = carrying ? -2.75 : Math.sin(g.waddlePhase) * 0.5 * Math.min(1, horizSpeed / 4);
       ud.leftArmPivot.rotation.x += (targetArmX - ud.leftArmPivot.rotation.x) * Math.min(1, dt * 14);
       ud.rightArmPivot.rotation.x += (
-        (g.carryingLootId ? -2.75 : -targetArmX) - ud.rightArmPivot.rotation.x
+        (carrying ? -2.75 : -targetArmX) - ud.rightArmPivot.rotation.x
       ) * Math.min(1, dt * 14);
     }
     if (ud.hatPivot) {
@@ -1031,10 +1436,10 @@ export class HeistEngine {
       if (l.carrierId) {
         const carrier = this.gnomes.find((g) => g.id === l.carrierId);
         if (carrier) {
-          // Hoisted hilariously right overhead!
+          const lift = carrier.isPlayer && this.giantTimer > 0 ? 2.75 : 1.18;
           l.mesh.position.set(
             carrier.pos.x,
-            carrier.pos.y + 1.18 + Math.abs(Math.sin(carrier.waddlePhase)) * 0.08,
+            carrier.pos.y + lift + Math.abs(Math.sin(carrier.waddlePhase)) * 0.08,
             carrier.pos.z
           );
           l.mesh.rotation.set(
@@ -1044,13 +1449,12 @@ export class HeistEngine {
           );
           if (l.highlightRing) l.highlightRing.visible = false;
 
-          // Auto-score if player walks straight into the green Loot Exit zone while carrying!
           if (carrier.isPlayer) {
             const dPortal = Math.hypot(
               carrier.pos.x - (this.portalPos.x + 0.5),
               carrier.pos.z - this.portalPos.z
             );
-            if (dPortal < 2.2) {
+            if (dPortal < 2.3) {
               carrier.carryingLootId = null;
               l.carrierId = null;
               this.scoreLoot(l, carrier);
@@ -1062,12 +1466,26 @@ export class HeistEngine {
         }
       }
 
-      // Free loot physics (gravity, bounce, floor/platform landing!)
+      // Free loot physics
       l.vel.y -= 20 * dt;
       l.mesh.position.addScaledVector(l.vel, dt);
       l.mesh.rotation.x += l.rotVel.x * dt;
       l.mesh.rotation.y += l.rotVel.y * dt;
       l.mesh.rotation.z += l.rotVel.z * dt;
+
+      // Check smacking into Giant Monitor -> triggers 2X BOSS FRENZY!
+      if (l.vel.length() > 3.5 && l.mesh.position.distanceTo(this.monitorPos) < 2.7) {
+        this.triggerBossFrenzy();
+        l.vel.z = Math.abs(l.vel.z) + 4;
+      }
+
+      // Turbo Fan blasts free loot straight toward the Escape Hole!
+      const dFan = Math.hypot(l.mesh.position.x - this.fanPos.x, l.mesh.position.z - this.fanPos.z);
+      if (dFan < 1.45 && l.mesh.position.y < 1.2) {
+        l.vel.set(-14, 7.5, -1.2);
+        l.rotVel.set(8, 8, 8);
+        audio.playYeet();
+      }
 
       // Room boundaries bounce
       if (l.mesh.position.x < -12.6 || l.mesh.position.x > 12.6) {
@@ -1091,14 +1509,12 @@ export class HeistEngine {
         l.vel.x *= Math.max(0, 1 - dt * 5);
         l.vel.z *= Math.max(0, 1 - dt * 5);
         l.rotVel.multiplyScalar(Math.max(0, 1 - dt * 6));
-        // Upright gently once settled
         if (Math.abs(l.vel.y) < 0.2) {
           l.mesh.rotation.x *= 0.88;
           l.mesh.rotation.z *= 0.88;
         }
       }
 
-      // Update highlight ring for custom Meshy loot
       if (l.highlightRing) {
         l.highlightRing.visible = true;
         l.highlightRing.position.set(l.mesh.position.x, l.mesh.position.y + 0.06, l.mesh.position.z);
@@ -1106,12 +1522,11 @@ export class HeistEngine {
         l.highlightRing.scale.set(s, s, 1);
       }
 
-      // Check if tossed straight into the Escape Gnome-Hole!
       const dPortal = Math.hypot(
         l.mesh.position.x - (this.portalPos.x + 0.5),
         l.mesh.position.z - this.portalPos.z
       );
-      if (dPortal < 2.2 && l.mesh.position.y < 1.8) {
+      if (dPortal < 2.4 && l.mesh.position.y < 2.2) {
         this.scoreLoot(l, this.getPlayer());
       }
     }
@@ -1123,14 +1538,19 @@ export class HeistEngine {
     this.scene.remove(loot.mesh);
     if (loot.highlightRing) this.scene.remove(loot.highlightRing);
 
-    this.cash += loot.value;
+    const mult = this.frenzyTimer > 0 ? 2 : 1;
+    const payout = loot.value * mult;
+    this.cash += payout;
     this.stolenCount += 1;
-    this.chaosScore += 150;
-    this.camShake = 0.2;
-    this.spawnBurst(this.portalPos.clone().add(new THREE.Vector3(0.5, 0.8, 0)), 0x52ff9a, 18);
-    this.spawnBurst(this.portalPos.clone().add(new THREE.Vector3(0.5, 1.2, 0)), 0xffd166, 12);
-    this.setAlert(`STOLEN! ${loot.name.toUpperCase()} +$${loot.value}!!`, 3.2);
-    byGnome.bubbleText = `+$${loot.value} SECURED!! 💰`;
+    this.registerCombo(2, `${loot.name.toUpperCase()} STOLEN!`);
+    this.camShake = 0.24;
+    this.spawnBurst(this.portalPos.clone().add(new THREE.Vector3(0.5, 0.8, 0)), 0x52ff9a, 22);
+    this.spawnBurst(this.portalPos.clone().add(new THREE.Vector3(0.5, 1.3, 0)), 0xffd166, 16);
+    this.setAlert(
+      `${mult > 1 ? '🔥 2X FRENZY! ' : ''}STOLEN! ${loot.name.toUpperCase()} +$${payout.toLocaleString()}!!`,
+      3.2
+    );
+    byGnome.bubbleText = `+$${payout.toLocaleString()} SECURED!! 💰`;
     byGnome.bubbleTimer = 2.6;
     audio.playScore();
     this.emitHud();
@@ -1138,29 +1558,27 @@ export class HeistEngine {
 
   private updateKnockProps(dt: number) {
     for (const prop of this.knockProps) {
-      // Check bumps from all gnomes (especially carrying giant loot!) & tossed loot
       for (const g of this.gnomes) {
-        if (g.pos.y > 0.8) continue;
+        if (g.pos.y > 0.9 || g.carriedByPlayer) continue;
         const dx = prop.mesh.position.x - g.pos.x;
         const dz = prop.mesh.position.z - g.pos.z;
         const dist = Math.hypot(dx, dz);
-        const hitR = prop.radius + (g.carryingLootId ? 0.95 : 0.55);
+        const hitR = prop.radius + (g.isPlayer && this.giantTimer > 0 ? 1.8 : g.carryingLootId ? 1.0 : 0.6);
         if (dist < hitR && dist > 0.01) {
-          const force = g.carryingLootId ? 8.5 : 5.2;
+          const force = g.isPlayer && this.giantTimer > 0 ? 15.0 : g.launchedMissileTimer > 0 ? 13.5 : g.carryingLootId ? 9.5 : 6.0;
           prop.vel.x = (dx / dist) * force;
           prop.vel.z = (dz / dist) * force;
-          prop.vel.y = 3.2 + Math.random() * 2.2;
-          prop.rotVel.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 9);
+          prop.vel.y = 3.8 + Math.random() * 2.8;
+          prop.rotVel.set((Math.random() - 0.5) * 11, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 11);
           if (!prop.fallen) {
             prop.fallen = true;
-            this.chaosScore += 40;
+            this.registerCombo(1, 'FURNITURE TRASHED!');
             this.addNoise(9);
             audio.playClatter();
           }
         }
       }
 
-      // Integrate knockable clutter physics
       prop.vel.y -= 20 * dt;
       prop.mesh.position.addScaledVector(prop.vel, dt);
       prop.mesh.rotation.x += prop.rotVel.x * dt;
@@ -1215,20 +1633,20 @@ export class HeistEngine {
     const p = this.getPlayer();
     if (!p) return;
 
-    const focusTarget = new THREE.Vector3(p.pos.x, p.pos.y + 1.15, p.pos.z);
+    const focusTarget = new THREE.Vector3(p.pos.x, p.pos.y + (this.giantTimer > 0 ? 2.0 : 1.15), p.pos.z);
     if (this.cinematicTimer > 0) {
       this.cinematicTimer = Math.max(0, this.cinematicTimer - dt);
-      focusTarget.lerp(this.cinematicFocus, 0.72);
+      focusTarget.lerp(this.cinematicFocus, 0.7);
     }
 
-    const dist = this.cinematicTimer > 0 ? this.camDist * 0.82 : this.camDist;
+    const baseDist = this.giantTimer > 0 ? this.camDist * 1.25 : this.camDist;
+    const dist = this.cinematicTimer > 0 ? baseDist * 0.85 : baseDist;
     const desired = new THREE.Vector3(
       focusTarget.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
       focusTarget.y + Math.sin(this.camPitch) * dist,
       focusTarget.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
     );
-    // Keep camera inside room ceiling & walls lightly
-    desired.y = Math.max(1.2, Math.min(11.5, desired.y));
+    desired.y = Math.max(1.2, Math.min(12.2, desired.y));
     desired.z = Math.min(14.5, desired.z);
 
     if (this.camShake > 0) {
@@ -1247,7 +1665,8 @@ export class HeistEngine {
 
     for (const g of this.gnomes) {
       if (!g.bubbleText || g.bubbleTimer <= 0) continue;
-      const worldPos = g.pos.clone().add(new THREE.Vector3(0, g.carryingLootId ? 2.55 : 1.75, 0));
+      const offsetY = g.isPlayer && this.giantTimer > 0 ? 3.5 : g.carryingLootId || g.carryingGnomeId ? 2.55 : 1.75;
+      const worldPos = g.pos.clone().add(new THREE.Vector3(0, offsetY, 0));
       worldPos.project(this.camera);
       if (worldPos.z > 1) continue;
       const sx = (worldPos.x * 0.5 + 0.5) * w;
@@ -1281,8 +1700,9 @@ export class HeistEngine {
 
   private emitHud() {
     const p = this.getPlayer();
-    const carrying = p ? this.loots.find((l) => l.id === p.carryingLootId) ?? null : null;
-    const nearby = p && !carrying ? this.findNearestFreeLoot(p.pos, 2.5) : null;
+    const carryingLoot = p && p.carryingLootId ? this.loots.find((l) => l.id === p.carryingLootId) ?? null : null;
+    const carryingGnome = p && p.carryingGnomeId ? this.gnomes.find((g) => g.id === p.carryingGnomeId) ?? null : null;
+    const nearby = p && !carryingLoot && !carryingGnome ? this.findPlayerGrabTarget(p) : null;
     const remainingLoot = this.loots.filter((l) => !l.stolen).length;
 
     this.onHud({
@@ -1291,10 +1711,20 @@ export class HeistEngine {
       remainingLoot,
       crewCount: this.gnomes.length,
       chaosScore: this.chaosScore,
-      carryingName: carrying?.name ?? null,
-      carryingValue: carrying?.value ?? 0,
-      nearbyLootName: nearby?.name ?? null,
-      nearbyLootValue: nearby?.value ?? 0,
+      combo: this.combo,
+      comboLabel: this.getComboLabel(this.combo),
+      frenzySeconds: Math.ceil(this.frenzyTimer),
+      giantSeconds: Math.ceil(this.giantTimer),
+      carryingName: carryingLoot ? carryingLoot.name : carryingGnome ? carryingGnome.name : null,
+      carryingValue: carryingLoot ? carryingLoot.value : 0,
+      carryingKind: carryingLoot ? 'loot' : carryingGnome ? 'gnome' : null,
+      nearbyTargetName: nearby
+        ? nearby.kind === 'gnome'
+          ? nearby.gnome.name
+          : nearby.loot.name
+        : null,
+      nearbyTargetValue: nearby && nearby.kind !== 'gnome' ? nearby.loot.value : 0,
+      nearbyTargetKind: nearby ? nearby.kind : null,
       noiseLevel: Math.round(this.noiseLevel),
       alertText: this.alertTimer > 0 ? this.alertText : '',
       activeCharacterName: this.activeCharacterName,

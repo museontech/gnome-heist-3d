@@ -43,38 +43,73 @@ class HeistAudio {
   }
 
   playJump() {
-    this.tone(240, 520, 0.12, 'sine', 0.07);
+    this.tone(240, 560, 0.12, 'sine', 0.08);
+  }
+
+  playBoing() {
+    this.tone(180, 740, 0.18, 'sine', 0.11);
+    this.tone(360, 920, 0.16, 'triangle', 0.09, 0.07);
   }
 
   playGrab() {
-    this.tone(280, 480, 0.09, 'triangle', 0.09);
-    this.tone(480, 680, 0.1, 'triangle', 0.08, 0.06);
+    this.tone(280, 520, 0.08, 'triangle', 0.1);
+    this.tone(520, 780, 0.09, 'triangle', 0.09, 0.05);
   }
 
   playYeet() {
-    this.tone(540, 210, 0.16, 'sawtooth', 0.06);
+    this.tone(620, 190, 0.18, 'sawtooth', 0.07);
+    this.tone(420, 880, 0.12, 'sine', 0.06, 0.04);
+  }
+
+  playGnomeScream() {
+    this.tone(680, 1280, 0.12, 'triangle', 0.09);
+    this.tone(1280, 520, 0.24, 'sine', 0.08, 0.1);
+  }
+
+  playHorn() {
+    this.tone(392, 392, 0.12, 'sawtooth', 0.07);
+    this.tone(523, 523, 0.12, 'sawtooth', 0.07, 0.12);
+    this.tone(659, 784, 0.28, 'sawtooth', 0.08, 0.24);
+  }
+
+  playAlarm() {
+    this.tone(660, 880, 0.14, 'square', 0.06);
+    this.tone(880, 660, 0.14, 'square', 0.06, 0.14);
+    this.tone(660, 920, 0.16, 'square', 0.06, 0.28);
+  }
+
+  playGiantMode() {
+    this.tone(140, 320, 0.18, 'sawtooth', 0.09);
+    this.tone(220, 520, 0.22, 'triangle', 0.1, 0.14);
+    this.tone(330, 780, 0.26, 'sine', 0.1, 0.28);
   }
 
   playClatter() {
-    this.tone(190, 95, 0.08, 'square', 0.05);
-    this.tone(310, 150, 0.07, 'triangle', 0.05, 0.04);
+    this.tone(210, 95, 0.08, 'square', 0.055);
+    this.tone(340, 150, 0.07, 'triangle', 0.055, 0.04);
+  }
+
+  playCombo(combo: number) {
+    const base = 360 + Math.min(combo, 10) * 65;
+    this.tone(base, base * 1.35, 0.11, 'triangle', 0.085);
   }
 
   playScore() {
-    this.tone(523, 659, 0.11, 'triangle', 0.09);
-    this.tone(659, 784, 0.11, 'triangle', 0.09, 0.08);
-    this.tone(784, 1046, 0.22, 'sine', 0.1, 0.16);
+    this.tone(523, 659, 0.1, 'triangle', 0.1);
+    this.tone(659, 784, 0.1, 'triangle', 0.1, 0.07);
+    this.tone(784, 1046, 0.22, 'sine', 0.11, 0.14);
+    this.tone(1046, 1318, 0.22, 'triangle', 0.09, 0.22);
   }
 
   playBonk() {
-    this.tone(220, 75, 0.2, 'sawtooth', 0.1);
-    this.tone(460, 180, 0.24, 'sine', 0.08, 0.05);
+    this.tone(220, 70, 0.2, 'sawtooth', 0.11);
+    this.tone(480, 170, 0.24, 'sine', 0.09, 0.05);
   }
 
   playMeshyDrop() {
-    this.tone(220, 880, 0.35, 'sine', 0.08);
-    this.tone(440, 1174, 0.28, 'triangle', 0.07, 0.14);
-    this.tone(140, 55, 0.22, 'square', 0.08, 0.36);
+    this.tone(220, 880, 0.35, 'sine', 0.09);
+    this.tone(440, 1174, 0.28, 'triangle', 0.08, 0.14);
+    this.tone(140, 55, 0.22, 'square', 0.09, 0.36);
   }
 
   playSwap() {

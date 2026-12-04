@@ -23,7 +23,7 @@ export interface LootItem {
   carrierId: string | null;
   stolen: boolean;
   isMeshyCustom: boolean;
-  priority: boolean; // newly dropped Meshy loot attracts the crew!
+  priority: boolean;
   highlightRing?: THREE.Mesh;
   dropBeamTimer: number;
 }
@@ -52,10 +52,13 @@ export interface GnomeAgent {
   yaw: number;
   grounded: boolean;
   carryingLootId: string | null;
+  carryingGnomeId: string | null; // Player can grab & YEET AI gnomes!
+  carriedByPlayer: boolean;
+  launchedMissileTimer: number; // When yeeted as a gnome bowling ball!
   bonkTimer: number;
   waddlePhase: number;
   // AI fields:
-  aiState: 'seek' | 'haul' | 'flee' | 'celebrate';
+  aiState: 'follow' | 'seek' | 'haul' | 'flee' | 'celebrate';
   aiTargetLootId: string | null;
   aiTimer: number;
   bubbleText: string;
@@ -68,10 +71,16 @@ export interface HudSnapshot {
   remainingLoot: number;
   crewCount: number;
   chaosScore: number;
+  combo: number;
+  comboLabel: string;
+  frenzySeconds: number;
+  giantSeconds: number;
   carryingName: string | null;
   carryingValue: number;
-  nearbyLootName: string | null;
-  nearbyLootValue: number;
+  carryingKind: 'loot' | 'gnome' | null;
+  nearbyTargetName: string | null;
+  nearbyTargetValue: number;
+  nearbyTargetKind: 'loot' | 'snatch' | 'gnome' | null;
   noiseLevel: number; // 0..100
   alertText: string;
   activeCharacterName: string;
@@ -97,7 +106,7 @@ export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
     name: 'Golden Pop-Up Toaster',
     url: './models/golden-toaster.glb',
     value: 1500,
-    scale: 1.55,
+    scale: 1.75,
     kind: 'loot',
     tag: 'Text-to-3D',
     promptHint: 'Shiny golden retro chrome pop-up toaster with crispy toast',
@@ -107,7 +116,7 @@ export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
     name: "Boss's #1 Coffee Mug",
     url: './models/boss-coffee-mug.glb',
     value: 1200,
-    scale: 1.5,
+    scale: 1.7,
     kind: 'loot',
     tag: 'Image-to-3D',
     promptHint: 'Photo of coworker giant teal ceramic coffee mug with gold badge',
@@ -117,7 +126,7 @@ export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
     name: 'Cyber Duck Trophy',
     url: './models/cyber-duck-trophy.glb',
     value: 2000,
-    scale: 1.6,
+    scale: 1.8,
     kind: 'loot',
     tag: 'Text-to-3D',
     promptHint: 'Neon visor golden rubber duck trophy wearing pink crown',

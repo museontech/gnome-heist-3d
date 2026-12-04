@@ -107,9 +107,15 @@ export function buildGiantRoom(scene: THREE.Scene): {
   portalPos: THREE.Vector3;
   portalRing: THREE.Mesh;
   roomba: THREE.Group;
+  bouncePads: Array<{ pos: THREE.Vector3; radius: number; power: number; mesh: THREE.Object3D }>;
+  fanPos: THREE.Vector3;
+  fanBlades: THREE.Group;
+  monitorPos: THREE.Vector3;
+  setMonitorPanic: (panic: boolean) => void;
 } {
   const platforms: PlatformBox[] = [];
   const knockProps: KnockProp[] = [];
+  const bouncePads: Array<{ pos: THREE.Vector3; radius: number; power: number; mesh: THREE.Object3D }> = [];
   const room = new THREE.Group();
 
   // Warm hardwood plank floor texture via canvas
@@ -208,26 +214,50 @@ export function buildGiantRoom(scene: THREE.Scene): {
     label: 'Coworker Desk',
   });
 
-  // Giant Monitor on Desk (shows funny fake "WORK SPREADSHEET")
+  // Giant Monitor on Desk (flips to flashing red BOSS ALERT when smacked!)
   const monCanvas = document.createElement('canvas');
   monCanvas.width = 512;
   monCanvas.height = 256;
   const mctx = monCanvas.getContext('2d')!;
-  mctx.fillStyle = '#1e293b';
-  mctx.fillRect(0, 0, 512, 256);
-  mctx.fillStyle = '#38bdf8';
-  mctx.fillRect(0, 0, 512, 34);
-  mctx.fillStyle = '#0f172a';
-  mctx.font = 'bold 18px sans-serif';
-  mctx.fillText('Q4_DEFINITELY_NOT_BEING_ROBBED.XLSX', 16, 23);
-  for (let r = 0; r < 6; r++) {
-    mctx.fillStyle = r % 2 === 0 ? '#334155' : '#263345';
-    mctx.fillRect(18, 48 + r * 30, 476, 22);
-    mctx.fillStyle = '#4ade80';
-    mctx.fillRect(28, 53 + r * 30, 60 + ((r * 47) % 140), 12);
-  }
   const monTex = new THREE.CanvasTexture(monCanvas);
 
+  const drawMonitorScreen = (panic: boolean) => {
+    if (!panic) {
+      mctx.fillStyle = '#1e293b';
+      mctx.fillRect(0, 0, 512, 256);
+      mctx.fillStyle = '#38bdf8';
+      mctx.fillRect(0, 0, 512, 34);
+      mctx.fillStyle = '#0f172a';
+      mctx.font = 'bold 18px sans-serif';
+      mctx.fillText('Q4_DEFINITELY_NOT_BEING_ROBBED.XLSX', 16, 23);
+      for (let r = 0; r < 6; r++) {
+        mctx.fillStyle = r % 2 === 0 ? '#334155' : '#263345';
+        mctx.fillRect(18, 48 + r * 30, 476, 22);
+        mctx.fillStyle = '#4ade80';
+        mctx.fillRect(28, 53 + r * 30, 60 + ((r * 47) % 140), 12);
+      }
+    } else {
+      mctx.fillStyle = '#7f1d1d';
+      mctx.fillRect(0, 0, 512, 256);
+      mctx.fillStyle = '#ef4444';
+      mctx.fillRect(0, 0, 512, 48);
+      mctx.fillStyle = '#fef08a';
+      mctx.font = '900 28px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.fillText('BOSS ALERT!! 2X CASH FRENZY!!', 256, 34);
+      mctx.fillStyle = '#ffffff';
+      mctx.font = '900 34px sans-serif';
+      mctx.fillText('WHO STOLE MY TOASTER?!', 256, 130);
+      mctx.fillStyle = '#fde047';
+      mctx.font = 'bold 22px sans-serif';
+      mctx.fillText('YEET EVERYTHING INTO THE GNOME HOLE!', 256, 195);
+      mctx.textAlign = 'left';
+    }
+    monTex.needsUpdate = true;
+  };
+  drawMonitorScreen(false);
+
+  const monitorPos = new THREE.Vector3(deskX - 1.5, deskTopY + 1.8, deskZ - 1.2);
   const monStand = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 1.0), m(0x2d3138, 0.4, 0.5));
   monStand.position.set(deskX - 1.5, deskTopY + 0.08, deskZ - 1.3);
   const monNeck = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.1, 0.25), m(0x2d3138, 0.4, 0.5));
@@ -503,9 +533,60 @@ export function buildGiantRoom(scene: THREE.Scene): {
     });
   }
 
+  // ===== 8. BOUNCY TRAMPOLINE PADS + TURBO GNOME LAUNCH FAN =====
+  const makeBouncePad = (x: number, y: number, z: number, col: number, power: number) => {
+    const pad = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 0.28, 20), m(col, 0.4));
+    base.position.y = 0.14;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.88, 0.08, 8, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffef62 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.29;
+    pad.add(base, ring);
+    pad.position.set(x, y, z);
+    room.add(pad);
+    bouncePads.push({ pos: new THREE.Vector3(x, y, z), radius: 1.2, power, mesh: pad });
+  };
+  // Bright yellow-red bounce cushion right in front of the Giant Desk -> BOING straight onto the desk!
+  makeBouncePad(-4.8, 0, -3.5, 0xff4d6d, 14.2);
+  // Bounce cushion next to the Giant Sofa -> BOING onto sofa or across the room!
+  makeBouncePad(6.2, 0, 1.4, 0xfb8500, 13.4);
+
+  // Giant Spinning Floor Air-Cannon Fan (blasts gnomes & loot toward the green LOOT EXIT!)
+  const fanPos = new THREE.Vector3(3.6, 0, -1.6);
+  const fanBase = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.2, 22), m(0x334155, 0.4, 0.6));
+  fanBase.position.set(fanPos.x, 0.1, fanPos.z);
+  const fanGlow = new THREE.Mesh(
+    new THREE.RingGeometry(0.95, 1.25, 24),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+  );
+  fanGlow.rotation.x = -Math.PI / 2;
+  fanGlow.position.set(fanPos.x, 0.22, fanPos.z);
+  const fanBlades = new THREE.Group();
+  fanBlades.position.set(fanPos.x, 0.23, fanPos.z);
+  for (let i = 0; i < 4; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.28), m(0x00f5d4, 0.25, 0.5));
+    blade.rotation.y = (i * Math.PI) / 4;
+    fanBlades.add(blade);
+  }
+  room.add(fanBase, fanGlow, fanBlades);
+
   addShadows(room);
   scene.add(room);
-  return { platforms, knockProps, portalPos, portalRing, roomba };
+  return {
+    platforms,
+    knockProps,
+    portalPos,
+    portalRing,
+    roomba,
+    bouncePads,
+    fanPos,
+    fanBlades,
+    monitorPos,
+    setMonitorPanic: drawMonitorScreen,
+  };
 }
 
 /**

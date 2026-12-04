@@ -15,6 +15,8 @@ const bubbleLayer = document.getElementById('bubble-layer')!;
 const hudCash = document.getElementById('hud-cash')!;
 const hudStolen = document.getElementById('hud-stolen')!;
 const hudChaos = document.getElementById('hud-chaos')!;
+const hudCombo = document.getElementById('hud-combo')!;
+const hudFrenzy = document.getElementById('hud-frenzy')!;
 const hudNoiseFill = document.getElementById('hud-noise-fill')!;
 const alertBanner = document.getElementById('alert-banner')!;
 const actionPrompt = document.getElementById('action-prompt') as HTMLButtonElement;
@@ -23,6 +25,9 @@ const activeCharName = document.getElementById('active-char-name')!;
 const btnOpenLab = document.getElementById('btn-open-lab')!;
 const btnCloseLab = document.getElementById('btn-close-lab')!;
 const meshyDrawer = document.getElementById('meshy-drawer')!;
+const btnLootRain = document.getElementById('btn-loot-rain')!;
+const btnGiantMode = document.getElementById('btn-giant-mode')!;
+const btnHorn = document.getElementById('btn-horn')!;
 const btnSpawnCrew = document.getElementById('btn-spawn-crew')!;
 const btnViral = document.getElementById('btn-viral')!;
 const btnReset = document.getElementById('btn-reset')!;
@@ -72,13 +77,41 @@ function renderHud(snap: HudSnapshot) {
     alertBanner.classList.add('hidden');
   }
 
-  if (snap.carryingName) {
-    actionPrompt.textContent = `CARRYING ${snap.carryingName} ($${snap.carryingValue}) · [F] YEET INTO GREEN EXIT · [E] DROP`;
+  if (snap.combo >= 2) {
+    hudCombo.textContent = `🔥 ${snap.combo}X ${snap.comboLabel}`;
+    hudCombo.classList.remove('hidden');
+  } else {
+    hudCombo.classList.add('hidden');
+  }
+
+  if (snap.frenzySeconds > 0) {
+    hudFrenzy.textContent = `🚨 2X CASH · ${snap.frenzySeconds}s`;
+    hudFrenzy.classList.remove('hidden');
+  } else if (snap.giantSeconds > 0) {
+    hudFrenzy.textContent = `🍄 MEGA GNOME · ${snap.giantSeconds}s`;
+    hudFrenzy.classList.remove('hidden');
+  } else {
+    hudFrenzy.classList.add('hidden');
+  }
+
+  if (snap.carryingKind === 'gnome' && snap.carryingName) {
+    actionPrompt.textContent = `HOLDING ${snap.carryingName.toUpperCase()}! · [F] YEET LIKE A BOWLING BALL!! · [E] PUT DOWN`;
     actionPrompt.classList.remove('hidden');
+    actionPrompt.classList.add('carrying', 'gnome-target');
+  } else if (snap.carryingKind === 'loot' && snap.carryingName) {
+    actionPrompt.textContent = `CARRYING ${snap.carryingName} ($${snap.carryingValue}) · [F] YEET INTO GREEN EXIT! · [E] DROP`;
+    actionPrompt.classList.remove('hidden', 'gnome-target');
     actionPrompt.classList.add('carrying');
-  } else if (snap.nearbyLootName) {
-    actionPrompt.textContent = `[E] GRAB ${snap.nearbyLootName} ($${snap.nearbyLootValue})`;
+  } else if (snap.nearbyTargetKind === 'snatch' && snap.nearbyTargetName) {
+    actionPrompt.textContent = `[E] or CLICK — SNATCH ${snap.nearbyTargetName} ($${snap.nearbyTargetValue}) OFF BUDDY!`;
+    actionPrompt.classList.remove('hidden', 'carrying', 'gnome-target');
+  } else if (snap.nearbyTargetKind === 'gnome' && snap.nearbyTargetName) {
+    actionPrompt.textContent = `[E] or CLICK — PICK UP ${snap.nearbyTargetName.toUpperCase()} (THEN PRESS [F] TO YEET!)`;
     actionPrompt.classList.remove('hidden', 'carrying');
+    actionPrompt.classList.add('gnome-target');
+  } else if (snap.nearbyTargetKind === 'loot' && snap.nearbyTargetName) {
+    actionPrompt.textContent = `[E] or CLICK — GRAB ${snap.nearbyTargetName} ($${snap.nearbyTargetValue})`;
+    actionPrompt.classList.remove('hidden', 'carrying', 'gnome-target');
   } else {
     actionPrompt.classList.add('hidden');
   }
@@ -92,6 +125,22 @@ actionPrompt.addEventListener('click', () => {
 // Top-right toolbar
 btnOpenLab.addEventListener('click', () => meshyDrawer.classList.toggle('hidden'));
 btnCloseLab.addEventListener('click', () => meshyDrawer.classList.add('hidden'));
+btnGiantMode.addEventListener('click', () => engine.activateGiantMode());
+btnHorn.addEventListener('click', () => engine.triggerChaosHorn());
+btnLootRain.addEventListener('click', async () => {
+  const lootPresets = SAMPLE_MESHY_PRESETS.filter((p) => p.kind === 'loot');
+  for (let i = 0; i < lootPresets.length; i++) {
+    const preset = lootPresets[i];
+    setTimeout(async () => {
+      try {
+        const asset = await loadModelFromUrl(preset.url, `${preset.id}.glb`, 1.0);
+        engine.dropCustomLoot(asset, preset.name, preset.value, preset.scale);
+      } catch {
+        // ignore single preset error
+      }
+    }, i * 380);
+  }
+});
 btnSpawnCrew.addEventListener('click', () => engine.spawnChaosCrew(3));
 btnReset.addEventListener('click', () => engine.resetHeist());
 btnMute.addEventListener('click', () => {

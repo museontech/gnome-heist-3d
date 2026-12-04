@@ -22,6 +22,8 @@
             <div class="stat-pill cash"><span>💰</span><strong id="hud-cash">$0</strong></div>
             <div class="stat-pill"><span>📦</span><strong id="hud-stolen">0 / 9</strong></div>
             <div class="stat-pill"><span>💥</span><strong id="hud-chaos">0</strong></div>
+            <div class="stat-pill combo-pill hidden" id="hud-combo">🔥 2X</div>
+            <div class="stat-pill frenzy-pill hidden" id="hud-frenzy">🚨 2X CASH 15s</div>
             <div class="stat-pill noise-pill" title="Angry Roomba locks onto loud gnomes!">
               <span>🔊</span>
               <div class="noise-track"><div class="noise-fill" id="hud-noise-fill"></div></div>
@@ -32,9 +34,12 @@
         <!-- Top-Right Action Bar -->
         <div class="hud-right">
           <button class="btn-meshy-hero" id="btn-open-lab">✨ MESHY 3D LAB</button>
+          <button class="btn-chaos-fun" id="btn-loot-rain" title="Rain 3 giant Meshy .glb props from the sky!">🌧️ Loot Rain</button>
+          <button class="btn-chaos-fun" id="btn-giant-mode" title="Become MEGA GNOME & punt the Angry Roomba!">🍄 Mega Gnome</button>
+          <button class="btn-hud" id="btn-horn" title="Blow Chaos Horn (Q) so all gnomes stampede!">🎺 [Q] Charge</button>
           <button class="btn-hud" id="btn-spawn-crew" title="Summon 3 more AI burglar gnomes">🧙 +3 Crew</button>
-          <button class="btn-hud" id="btn-viral" title="Toggle 9:16 vertical short-video frame">🎥 9:16 Clip</button>
-          <button class="btn-hud" id="btn-reset" title="Restock all room loot">🔄 Restock</button>
+          <button class="btn-hud" id="btn-viral" title="Toggle 9:16 vertical short-video frame">🎥 9:16</button>
+          <button class="btn-hud" id="btn-reset" title="Restock all room loot">🔄</button>
           <button class="btn-hud" id="btn-mute" title="Toggle audio">🔊</button>
         </div>
 
@@ -46,11 +51,11 @@
           <button class="action-prompt hidden" id="action-prompt"></button>
           <div class="controls-bar">
             <span><b>WASD</b> Move</span>
-            <span><b>SPACE</b> Climb / Jump</span>
-            <span><b>E</b> Grab / Drop</span>
-            <span><b>F</b> Yeet Loot</span>
-            <span><b>SHIFT</b> Sprint</span>
-            <span><b>Drag</b> Orbit Camera</span>
+            <span><b>SPACE</b> Jump</span>
+            <span><b>E / Click</b> Grab Loot or Buddy</span>
+            <span><b>F</b> Yeet!</span>
+            <span><b>Q</b> Chaos Horn</span>
+            <span><b>Drag</b> Orbit</span>
           </div>
         </div>
 
