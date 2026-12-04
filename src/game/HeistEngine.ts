@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { audio } from './audio';
-import { buildBuiltinLootMesh, buildGiantRoom, buildGnomeMesh } from './builders';
+import {
+  buildBuiltinLootMesh,
+  buildGiantRoom,
+  buildGiantSlipperMesh,
+  buildGnomeMesh,
+  buildMegaGamingChairLoot,
+} from './builders';
 import { cloneLoadedAsset, LoadedAsset } from './modelLoader';
-import { GnomeAgent, HudSnapshot, KnockProp, LootItem, PlatformBox } from './types';
+import { GnomeAgent, HudSnapshot, KnockProp, LootItem, PlatformBox, WantedPosterData } from './types';
 
 interface DropBeam {
   mesh: THREE.Mesh;
@@ -46,10 +52,26 @@ export class HeistEngine {
   private container: HTMLElement;
   private bubbleLayer: HTMLElement;
   private onHud: (snap: HudSnapshot) => void;
+  private onPosterTrigger?: (data: WantedPosterData) => void;
 
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
+
+  // Giant Human Slipper Slam state!
+  private slipperMesh!: THREE.Group;
+  private slipperShadow!: THREE.Mesh;
+  private slipperWarnRing!: THREE.Mesh;
+  private slipperPhase: 'idle' | 'telegraph' | 'slam' | 'lift' = 'idle';
+  private slipperTimer = 0;
+  private slipperCooldown = 0;
+  private slipperTarget = new THREE.Vector3();
+  private pancakesSurvived = 0;
+
+  // Wanted Poster stats
+  private biggestLootName = 'Nothing Yet!';
+  private biggestLootValue = 0;
+  private posterShownForClear = false;
 
   private platforms: PlatformBox[] = [];
   private knockProps: KnockProp[] = [];
@@ -118,11 +140,13 @@ export class HeistEngine {
   constructor(
     container: HTMLElement,
     bubbleLayer: HTMLElement,
-    onHud: (snap: HudSnapshot) => void
+    onHud: (snap: HudSnapshot) => void,
+    onPosterTrigger?: (data: WantedPosterData) => void
   ) {
     this.container = container;
     this.bubbleLayer = bubbleLayer;
     this.onHud = onHud;
+    this.onPosterTrigger = onPosterTrigger;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xdfeff7);
@@ -135,7 +159,11 @@ export class HeistEngine {
       100
     );
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
+    });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
@@ -170,6 +198,28 @@ export class HeistEngine {
     this.grabHalo.rotation.x = -Math.PI / 2;
     this.grabHalo.visible = false;
     this.scene.add(this.grabHalo);
+
+    // Giant Human Slipper + Ominous Floor Shadow + Red Warning Ring
+    this.slipperMesh = buildGiantSlipperMesh();
+    this.slipperMesh.visible = false;
+    this.scene.add(this.slipperMesh);
+
+    this.slipperShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(2.1, 28),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.45 })
+    );
+    this.slipperShadow.rotation.x = -Math.PI / 2;
+    this.slipperShadow.scale.set(0.62, 1.25, 1);
+    this.slipperShadow.visible = false;
+    this.scene.add(this.slipperShadow);
+
+    this.slipperWarnRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.05, 2.55, 32),
+      new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    );
+    this.slipperWarnRing.rotation.x = -Math.PI / 2;
+    this.slipperWarnRing.visible = false;
+    this.scene.add(this.slipperWarnRing);
 
     this.spawnInitialLoot();
     this.spawnInitialCrew();
@@ -229,6 +279,36 @@ export class HeistEngine {
         priority: false,
       });
     }
+
+    // $5,000 SUPER MEGA CO-OP LOOT: Giant Boss Leather Gaming Chair (Needs 3 Gnomes!)
+    const megaChair = buildMegaGamingChairLoot();
+    const megaItem = this.registerLoot(megaChair.mesh, {
+      name: 'Boss Leather Gaming Throne',
+      value: 5000,
+      weight: 2.2,
+      radius: megaChair.radius,
+      height: megaChair.height,
+      pos: new THREE.Vector3(3.2, 0, 5.2),
+      isMeshyCustom: false,
+      priority: false,
+    });
+    megaItem.isMegaCoop = true;
+    megaItem.requiredCarriers = 3;
+    megaItem.coopCarrierIds = [];
+    // Add bright gold co-op aura ring under the mega throne!
+    const megaRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.45, 1.85, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc300,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.88,
+      })
+    );
+    megaRing.rotation.x = -Math.PI / 2;
+    megaRing.position.set(3.2, 0.06, 5.2);
+    this.scene.add(megaRing);
+    megaItem.highlightRing = megaRing;
   }
 
   private registerLoot(
@@ -336,8 +416,10 @@ export class HeistEngine {
       grounded: true,
       carryingLootId: null,
       carryingGnomeId: null,
+      coopMegaLootId: null,
       carriedByPlayer: false,
       launchedMissileTimer: 0,
+      pancakeTimer: 0,
       bonkTimer: 0,
       waddlePhase: Math.random() * Math.PI * 2,
       aiState: 'follow',
@@ -415,6 +497,63 @@ export class HeistEngine {
     this.setAlert('🍄 MEGA GNOME ACTIVATED! PUNT THE ANGRY ROOMBA & SMASH FURNITURE!', 4.5);
     audio.playGiantMode();
     this.emitHud();
+  }
+
+  /**
+   * 🩴 GIANT HUMAN SLIPPER SLAM FROM THE SKY (2s shadow warning -> SLAM -> 2D Pancake!)
+   */
+  public triggerSlipperSlam() {
+    if (this.slipperPhase !== 'idle') return;
+    const p = this.getPlayer();
+    const target = p ? p.pos.clone() : new THREE.Vector3(0, 0, 1);
+    this.slipperTarget.set(
+      Math.max(-10.5, Math.min(10.5, target.x)),
+      0,
+      Math.max(-8.5, Math.min(8.5, target.z))
+    );
+    this.slipperPhase = 'telegraph';
+    this.slipperTimer = 2.0;
+    this.slipperCooldown = 8.0;
+
+    this.slipperShadow.position.set(this.slipperTarget.x, 0.08, this.slipperTarget.z);
+    this.slipperShadow.visible = true;
+    this.slipperWarnRing.position.set(this.slipperTarget.x, 0.09, this.slipperTarget.z);
+    this.slipperWarnRing.visible = true;
+    this.slipperMesh.position.set(this.slipperTarget.x, 15, this.slipperTarget.z);
+    this.slipperMesh.rotation.set(0.15, (Math.random() - 0.5) * 0.6, 0);
+    this.slipperMesh.visible = true;
+
+    this.setAlert('🩴 GIANT HUMAN SLIPPER INCOMING!! DODGE THE RED SHADOW!!', 2.4);
+    if (p) {
+      p.bubbleText = 'LOOK UP!! GIANT SLIPPER!! 🩴😱';
+      p.bubbleTimer = 2.2;
+    }
+    audio.playSlipperWhistle();
+    this.emitHud();
+  }
+
+  /**
+   * Capture a live 3D mugshot snapshot & build Wanted Poster stats!
+   */
+  public captureWantedPosterData(): WantedPosterData {
+    // Force a clean render right before snapshotting the WebGL canvas
+    this.renderer.render(this.scene, this.camera);
+    let mugshotDataUrl = '';
+    try {
+      mugshotDataUrl = this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      mugshotDataUrl = '';
+    }
+    return {
+      characterName: this.activeCharacterName,
+      cash: this.cash,
+      stolenCount: this.stolenCount,
+      chaosScore: this.chaosScore,
+      biggestLootName: this.biggestLootName,
+      biggestLootValue: this.biggestLootValue,
+      pancakesSurvived: this.pancakesSurvived,
+      mugshotDataUrl,
+    };
   }
 
   private triggerBossFrenzy() {
@@ -608,9 +747,12 @@ export class HeistEngine {
     for (const g of this.gnomes) {
       g.carryingLootId = null;
       g.carryingGnomeId = null;
+      g.coopMegaLootId = null;
       g.carriedByPlayer = false;
+      g.pancakeTimer = 0;
       g.aiTargetLootId = null;
       g.aiState = 'follow';
+      g.root.scale.set(1, 1, 1);
       if (g.isPlayer) {
         g.pos.set(-4.2, 0, 2.0);
         g.vel.set(0, 0, 0);
@@ -623,6 +765,14 @@ export class HeistEngine {
     this.frenzyTimer = 0;
     this.giantTimer = 0;
     this.stampedeTimer = 0;
+    this.biggestLootName = 'Nothing Yet!';
+    this.biggestLootValue = 0;
+    this.pancakesSurvived = 0;
+    this.posterShownForClear = false;
+    this.slipperPhase = 'idle';
+    this.slipperMesh.visible = false;
+    this.slipperShadow.visible = false;
+    this.slipperWarnRing.visible = false;
     this.setMonitorPanic(false);
     this.noiseLevel = 0;
     this.spawnInitialLoot();
@@ -740,26 +890,32 @@ export class HeistEngine {
    */
   private findPlayerGrabTarget(p: GnomeAgent):
     | { kind: 'loot'; loot: LootItem; pos: THREE.Vector3 }
+    | { kind: 'mega'; loot: LootItem; pos: THREE.Vector3 }
     | { kind: 'snatch'; loot: LootItem; fromGnome: GnomeAgent; pos: THREE.Vector3 }
     | { kind: 'gnome'; gnome: GnomeAgent; pos: THREE.Vector3 }
     | null {
     const reachH = this.giantTimer > 0 ? 5.8 : 4.2;
     const reachV = this.giantTimer > 0 ? 3.5 : 2.5;
 
-    // 1. Free loot first!
+    // 1. Free loot (including $5,000 Co-op Mega Throne!)
     let bestLoot: LootItem | null = null;
     let bestDist = Infinity;
     for (const l of this.loots) {
       if (l.stolen || l.carrierId) continue;
       const dh = Math.hypot(l.mesh.position.x - p.pos.x, l.mesh.position.z - p.pos.z);
       const dv = Math.abs(l.mesh.position.y - p.pos.y);
-      if (dh <= reachH && dv <= reachV && dh < bestDist) {
+      const extraR = l.isMegaCoop ? 1.1 : 0;
+      if (dh <= reachH + extraR && dv <= reachV && dh < bestDist) {
         bestDist = dh;
         bestLoot = l;
       }
     }
     if (bestLoot) {
-      return { kind: 'loot', loot: bestLoot, pos: bestLoot.mesh.position };
+      return {
+        kind: bestLoot.isMegaCoop ? 'mega' : 'loot',
+        loot: bestLoot,
+        pos: bestLoot.mesh.position,
+      };
     }
 
     // 2. Snatch loot straight off an AI buddy!
@@ -792,7 +948,15 @@ export class HeistEngine {
 
   public playerGrabOrDrop() {
     const p = this.getPlayer();
-    if (!p || p.bonkTimer > 0) return;
+    if (!p || p.bonkTimer > 0 || p.pancakeTimer > 0) return;
+
+    // Release Co-op Mega Loot
+    if (p.coopMegaLootId) {
+      this.releaseMegaCoop(p.coopMegaLootId);
+      audio.playClatter();
+      this.emitHud();
+      return;
+    }
 
     // Drop carried loot
     if (p.carryingLootId) {
@@ -834,7 +998,9 @@ export class HeistEngine {
       return;
     }
 
-    if (target.kind === 'loot') {
+    if (target.kind === 'mega') {
+      this.joinMegaCoop(target.loot, p);
+    } else if (target.kind === 'loot') {
       target.loot.carrierId = p.id;
       p.carryingLootId = target.loot.id;
       this.addNoise(10);
@@ -871,9 +1037,79 @@ export class HeistEngine {
     this.emitHud();
   }
 
+  private joinMegaCoop(mega: LootItem, p: GnomeAgent) {
+    if (!mega.coopCarrierIds) mega.coopCarrierIds = [];
+    if (!mega.coopCarrierIds.includes(p.id)) {
+      mega.coopCarrierIds.push(p.id);
+    }
+    p.coopMegaLootId = mega.id;
+
+    // Automatically rally up to 3 nearby AI gnomes to rush over & lift together!
+    let recruited = 0;
+    for (const g of this.gnomes) {
+      if (g.isPlayer || g.carriedByPlayer || g.pancakeTimer > 0) continue;
+      if (g.carryingLootId) {
+        const oldL = this.loots.find((l) => l.id === g.carryingLootId);
+        if (oldL) oldL.carrierId = null;
+        g.carryingLootId = null;
+      }
+      g.coopMegaLootId = mega.id;
+      if (!mega.coopCarrierIds.includes(g.id)) {
+        mega.coopCarrierIds.push(g.id);
+      }
+      g.bubbleText = recruited === 0 ? 'PIVOT!! PIVOT!! LIFT TOGETHER!!' : 'MY TINY LEGS!! $5,000!!';
+      g.bubbleTimer = 3.5;
+      recruited++;
+      if (mega.coopCarrierIds.length >= 4) break;
+    }
+
+    const req = mega.requiredCarriers ?? 3;
+    if (mega.coopCarrierIds.length < req) {
+      p.bubbleText = `NEED ${req} GNOMES! CLICK [+3 CREW]!!`;
+      p.bubbleTimer = 3.0;
+      this.setAlert(`🏋️ TOO HEAVY! NEED ${req} GNOMES TO LIFT ${mega.name.toUpperCase()} — CLICK +3 CREW!`, 3.5);
+    } else {
+      p.bubbleText = 'TEAM LIFT!! WALK TO GREEN EXIT!! 🏋️';
+      p.bubbleTimer = 3.0;
+      this.setAlert(`🏋️ ${mega.coopCarrierIds.length}-GNOME TEAM LIFT!! STEER THE $5,000 THRONE TO LOOT EXIT!`, 4.0);
+      this.registerCombo(2, 'TEAM MEGA LIFT!');
+    }
+    audio.playGrab();
+  }
+
+  private releaseMegaCoop(megaId: string, tossForward = false) {
+    const mega = this.loots.find((l) => l.id === megaId);
+    const p = this.getPlayer();
+    for (const g of this.gnomes) {
+      if (g.coopMegaLootId === megaId) {
+        g.coopMegaLootId = null;
+      }
+    }
+    if (mega) {
+      mega.coopCarrierIds = [];
+      if (tossForward && p) {
+        const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+        mega.vel.copy(fwd).multiplyScalar(7.5).add(new THREE.Vector3(0, 4.2, 0));
+        mega.rotVel.set(2.5, 4, 2.5);
+      }
+    }
+  }
+
   public playerYeet() {
     const p = this.getPlayer();
     if (!p) return;
+
+    // 0. Toss Co-op Mega Loot forward!
+    if (p.coopMegaLootId) {
+      this.releaseMegaCoop(p.coopMegaLootId, true);
+      p.bubbleText = 'HEAVE HO!! MEGA TOSS!! 💥';
+      p.bubbleTimer = 2.0;
+      this.camShake = 0.3;
+      this.registerCombo(2, 'MEGA THRONE TOSS!');
+      audio.playYeet();
+      this.emitHud();
+      return;
+    }
 
     // 1. YEET a carried AI Gnome Buddy like a screaming bowling ball!!
     if (p.carryingGnomeId) {
@@ -925,7 +1161,7 @@ export class HeistEngine {
     let best: LootItem | null = null;
     let bestScore = Infinity;
     for (const l of this.loots) {
-      if (l.stolen || l.carrierId) continue;
+      if (l.stolen || l.carrierId || l.isMegaCoop) continue;
       if (!allowElevated && l.mesh.position.y > 0.6 && !l.priority) continue;
       const d = pos.distanceTo(l.mesh.position);
       const score = l.priority ? d * 0.25 : d;
@@ -1009,6 +1245,15 @@ export class HeistEngine {
       this.giantTimer = Math.max(0, this.giantTimer - dt);
     }
 
+    if (this.slipperCooldown > 0) {
+      this.slipperCooldown = Math.max(0, this.slipperCooldown - dt);
+    }
+    // Auto-trigger Giant Human Slipper Slam when noise hits 88%+!
+    if (this.noiseLevel >= 88 && this.slipperPhase === 'idle' && this.slipperCooldown <= 0) {
+      this.triggerSlipperSlam();
+    }
+    this.updateSlipper(dt);
+
     // Spin floor turbo fan + pulse exit portal
     this.fanBlades.rotation.y += dt * 14;
     const pScale = 1 + Math.sin(this.time * 4) * 0.06;
@@ -1034,9 +1279,84 @@ export class HeistEngine {
     }
   }
 
+  private updateSlipper(dt: number) {
+    if (this.slipperPhase === 'idle') return;
+    this.slipperTimer -= dt;
+
+    if (this.slipperPhase === 'telegraph') {
+      const t = Math.max(0, 1 - this.slipperTimer / 2.0);
+      this.slipperMesh.position.set(this.slipperTarget.x, 14 - t * 4.5, this.slipperTarget.z);
+      const pulse = 1 + Math.sin(this.time * 18) * 0.14;
+      this.slipperWarnRing.scale.set(pulse, pulse, 1);
+      this.slipperShadow.scale.set(0.55 + t * 0.25, 1.1 + t * 0.45, 1);
+      if (this.slipperTimer <= 0) {
+        this.slipperPhase = 'slam';
+        this.slipperTimer = 0.22;
+      }
+      return;
+    }
+
+    if (this.slipperPhase === 'slam') {
+      const t = Math.max(0, 1 - this.slipperTimer / 0.22);
+      this.slipperMesh.position.y = Math.max(0.06, 9.5 * (1 - t * t));
+      if (this.slipperTimer <= 0) {
+        this.slipperMesh.position.y = 0.06;
+        this.slipperPhase = 'lift';
+        this.slipperTimer = 1.15;
+        this.slipperWarnRing.visible = false;
+        this.camShake = 0.55;
+        this.spawnBurst(this.slipperTarget.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xffffff, 24);
+        audio.playSlipperSlam();
+
+        let squished = 0;
+        for (const g of this.gnomes) {
+          if (g.carriedByPlayer || g.pos.y > 1.4) continue;
+          const d = Math.hypot(g.pos.x - this.slipperTarget.x, g.pos.z - this.slipperTarget.z);
+          if (d < 2.75) {
+            g.pancakeTimer = 2.6;
+            squished++;
+            this.pancakesSurvived++;
+            g.bubbleText = 'SQUISHED INTO A PANCAKE!! 🥞';
+            g.bubbleTimer = 2.8;
+            if (g.carryingLootId) {
+              const l = this.loots.find((x) => x.id === g.carryingLootId);
+              if (l) {
+                l.carrierId = null;
+                l.vel.set((Math.random() - 0.5) * 6, 5.5, (Math.random() - 0.5) * 6);
+              }
+              g.carryingLootId = null;
+            }
+            if (g.coopMegaLootId) {
+              this.releaseMegaCoop(g.coopMegaLootId);
+            }
+          }
+        }
+        if (squished > 0) {
+          this.registerCombo(2, 'PANCAKED BY GIANT SLIPPER!');
+          this.setAlert(`🥞 SMACK!! ${squished} GNOME(S) FLATTENED INTO PANCAKES!`, 3.2);
+        } else {
+          this.setAlert('🩴 DODGED THE GIANT SLIPPER!! NICE REFLEXES!', 2.6);
+        }
+      }
+      return;
+    }
+
+    if (this.slipperPhase === 'lift') {
+      const t = Math.max(0, 1 - this.slipperTimer / 1.15);
+      if (t > 0.35) {
+        this.slipperMesh.position.y = (t - 0.35) * 24;
+      }
+      if (this.slipperTimer <= 0) {
+        this.slipperPhase = 'idle';
+        this.slipperMesh.visible = false;
+        this.slipperShadow.visible = false;
+      }
+    }
+  }
+
   private updateGrabHalo() {
     const p = this.getPlayer();
-    if (!p || p.carryingLootId || p.carryingGnomeId) {
+    if (!p || p.carryingLootId || p.carryingGnomeId || p.coopMegaLootId) {
       this.grabHalo.visible = false;
       return;
     }
@@ -1155,6 +1475,22 @@ export class HeistEngine {
   private updatePlayer(p: GnomeAgent, dt: number) {
     if (p.bonkTimer > 0) p.bonkTimer = Math.max(0, p.bonkTimer - dt);
     if (p.bubbleTimer > 0) p.bubbleTimer = Math.max(0, p.bubbleTimer - dt);
+    if (p.pancakeTimer > 0) {
+      p.pancakeTimer = Math.max(0, p.pancakeTimer - dt);
+      p.root.scale.set(1.65, 0.09, 1.65);
+      if (p.pancakeTimer <= 0) {
+        p.root.scale.set(1, 1, 1);
+        p.vel.y = 6.5;
+        p.grounded = false;
+        p.bubbleText = 'BOING!! BACK TO 3D!!';
+        p.bubbleTimer = 1.8;
+        audio.playPancakePop();
+      }
+      p.vel.x *= 0.85;
+      p.vel.z *= 0.85;
+      this.integrateGnomePhysics(p, dt);
+      return;
+    }
 
     // Smooth scale transition for Mega Gnome mode!
     const targetScale = this.giantTimer > 0 ? 2.25 : 1.0;
@@ -1170,9 +1506,14 @@ export class HeistEngine {
 
     if (p.bonkTimer <= 0) {
       const carry = this.loots.find((l) => l.id === p.carryingLootId);
+      const mega = p.coopMegaLootId ? this.loots.find((l) => l.id === p.coopMegaLootId) : null;
+      const megaReady = mega && (mega.coopCarrierIds?.length ?? 0) >= (mega.requiredCarriers ?? 3);
       const sprint = this.codes.has('ShiftLeft') || this.codes.has('ShiftRight') ? 1.42 : 1.0;
       const giantBoost = this.giantTimer > 0 ? 1.25 : 1.0;
-      const baseSpeed = (carry ? 5.6 / Math.sqrt(carry.weight) : 7.0) * sprint * giantBoost;
+      const baseSpeed =
+        (mega ? (megaReady ? 4.3 : 1.1) : carry ? 5.6 / Math.sqrt(carry.weight) : 7.0) *
+        sprint *
+        giantBoost;
 
       if (ix !== 0 || iz !== 0) {
         const len = Math.hypot(ix, iz);
@@ -1202,6 +1543,47 @@ export class HeistEngine {
 
   private updateAiGnome(g: GnomeAgent, dt: number) {
     if (g.bubbleTimer > 0) g.bubbleTimer = Math.max(0, g.bubbleTimer - dt);
+
+    // Flattened into a 2D pancake by the Giant Slipper!
+    if (g.pancakeTimer > 0) {
+      g.pancakeTimer = Math.max(0, g.pancakeTimer - dt);
+      g.root.scale.set(1.65, 0.09, 1.65);
+      if (g.pancakeTimer <= 0) {
+        g.root.scale.set(1, 1, 1);
+        g.vel.y = 6.2;
+        g.grounded = false;
+        audio.playPancakePop();
+      }
+      g.vel.x *= 0.8;
+      g.vel.z *= 0.8;
+      this.integrateGnomePhysics(g, dt);
+      return;
+    }
+
+    // Marching in formation underneath a Co-op Mega Loot with the player!
+    if (g.coopMegaLootId) {
+      const mega = this.loots.find((l) => l.id === g.coopMegaLootId && !l.stolen);
+      const p = this.getPlayer();
+      if (!mega || !p || p.coopMegaLootId !== mega.id) {
+        g.coopMegaLootId = null;
+      } else {
+        const idx = Math.max(1, (mega.coopCarrierIds ?? []).indexOf(g.id));
+        const offsets = [
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(-1.1, 0, -0.9),
+          new THREE.Vector3(1.1, 0, -0.9),
+          new THREE.Vector3(0, 0, -1.6),
+        ];
+        const off = offsets[idx % offsets.length].clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
+        const desired = p.pos.clone().add(off);
+        g.pos.lerp(desired, Math.min(1, dt * 8));
+        g.vel.copy(p.vel);
+        g.yaw = p.yaw;
+        g.root.position.copy(g.pos);
+        g.root.rotation.y = g.yaw;
+        return;
+      }
+    }
 
     // Carried overhead by player!
     if (g.carriedByPlayer) {
@@ -1399,7 +1781,7 @@ export class HeistEngine {
       g.mixer.update(dt * Math.max(0.35, horizSpeed * 0.35));
     }
 
-    const carrying = Boolean(g.carryingLootId || g.carryingGnomeId);
+    const carrying = Boolean(g.carryingLootId || g.carryingGnomeId || g.coopMegaLootId);
     if (horizSpeed > 0.35 && g.grounded) {
       g.waddlePhase += dt * (carrying ? 10 : 14);
       g.visual.rotation.z = Math.sin(g.waddlePhase) * (carrying ? 0.2 : 0.12);
@@ -1432,6 +1814,36 @@ export class HeistEngine {
   private updateLoots(dt: number) {
     for (const l of this.loots) {
       if (l.stolen) continue;
+
+      // Co-op Mega Loot carried in formation by 3+ gnomes!
+      if (l.isMegaCoop && l.coopCarrierIds && l.coopCarrierIds.length > 0) {
+        const p = this.getPlayer();
+        const ready = l.coopCarrierIds.length >= (l.requiredCarriers ?? 3);
+        if (p && p.coopMegaLootId === l.id) {
+          const liftY = ready ? 1.08 + Math.abs(Math.sin(p.waddlePhase)) * 0.1 : 0.12;
+          const back = new THREE.Vector3(-Math.sin(p.yaw) * 0.65, 0, -Math.cos(p.yaw) * 0.65);
+          l.mesh.position.lerp(
+            new THREE.Vector3(p.pos.x + back.x, p.pos.y + liftY, p.pos.z + back.z),
+            Math.min(1, dt * 10)
+          );
+          l.mesh.rotation.set(
+            ready ? Math.sin(p.waddlePhase) * 0.08 : 0,
+            p.yaw,
+            ready ? Math.sin(p.waddlePhase) * 0.12 : 0
+          );
+          if (l.highlightRing) l.highlightRing.visible = false;
+
+          const dPortal = Math.hypot(
+            l.mesh.position.x - (this.portalPos.x + 0.5),
+            l.mesh.position.z - this.portalPos.z
+          );
+          if (dPortal < 2.9) {
+            this.releaseMegaCoop(l.id);
+            this.scoreLoot(l, p);
+          }
+          continue;
+        }
+      }
 
       if (l.carrierId) {
         const carrier = this.gnomes.find((g) => g.id === l.carrierId);
@@ -1542,6 +1954,10 @@ export class HeistEngine {
     const payout = loot.value * mult;
     this.cash += payout;
     this.stolenCount += 1;
+    if (payout >= this.biggestLootValue) {
+      this.biggestLootValue = payout;
+      this.biggestLootName = loot.name;
+    }
     this.registerCombo(2, `${loot.name.toUpperCase()} STOLEN!`);
     this.camShake = 0.24;
     this.spawnBurst(this.portalPos.clone().add(new THREE.Vector3(0.5, 0.8, 0)), 0x52ff9a, 22);
@@ -1553,6 +1969,15 @@ export class HeistEngine {
     byGnome.bubbleText = `+$${payout.toLocaleString()} SECURED!! 💰`;
     byGnome.bubbleTimer = 2.6;
     audio.playScore();
+
+    // Auto-open Wanted Poster once all room loot is stolen!
+    const remaining = this.loots.filter((x) => !x.stolen).length;
+    if (remaining === 0 && !this.posterShownForClear && this.onPosterTrigger) {
+      this.posterShownForClear = true;
+      setTimeout(() => {
+        if (this.onPosterTrigger) this.onPosterTrigger(this.captureWantedPosterData());
+      }, 900);
+    }
     this.emitHud();
   }
 
@@ -1702,7 +2127,8 @@ export class HeistEngine {
     const p = this.getPlayer();
     const carryingLoot = p && p.carryingLootId ? this.loots.find((l) => l.id === p.carryingLootId) ?? null : null;
     const carryingGnome = p && p.carryingGnomeId ? this.gnomes.find((g) => g.id === p.carryingGnomeId) ?? null : null;
-    const nearby = p && !carryingLoot && !carryingGnome ? this.findPlayerGrabTarget(p) : null;
+    const carryingMega = p && p.coopMegaLootId ? this.loots.find((l) => l.id === p.coopMegaLootId) ?? null : null;
+    const nearby = p && !carryingLoot && !carryingGnome && !carryingMega ? this.findPlayerGrabTarget(p) : null;
     const remainingLoot = this.loots.filter((l) => !l.stolen).length;
 
     this.onHud({
@@ -1715,9 +2141,19 @@ export class HeistEngine {
       comboLabel: this.getComboLabel(this.combo),
       frenzySeconds: Math.ceil(this.frenzyTimer),
       giantSeconds: Math.ceil(this.giantTimer),
-      carryingName: carryingLoot ? carryingLoot.name : carryingGnome ? carryingGnome.name : null,
-      carryingValue: carryingLoot ? carryingLoot.value : 0,
-      carryingKind: carryingLoot ? 'loot' : carryingGnome ? 'gnome' : null,
+      slipperCountdown: this.slipperPhase === 'telegraph' ? Math.max(1, Math.ceil(this.slipperTimer)) : 0,
+      pancakedCount: this.pancakesSurvived,
+      coopCarriers: carryingMega?.coopCarrierIds?.length ?? 0,
+      coopRequired: carryingMega?.requiredCarriers ?? 3,
+      carryingName: carryingMega
+        ? carryingMega.name
+        : carryingLoot
+        ? carryingLoot.name
+        : carryingGnome
+        ? carryingGnome.name
+        : null,
+      carryingValue: carryingMega ? carryingMega.value : carryingLoot ? carryingLoot.value : 0,
+      carryingKind: carryingMega ? 'mega' : carryingLoot ? 'loot' : carryingGnome ? 'gnome' : null,
       nearbyTargetName: nearby
         ? nearby.kind === 'gnome'
           ? nearby.gnome.name
@@ -1728,6 +2164,8 @@ export class HeistEngine {
       noiseLevel: Math.round(this.noiseLevel),
       alertText: this.alertTimer > 0 ? this.alertText : '',
       activeCharacterName: this.activeCharacterName,
+      biggestLootName: this.biggestLootName,
+      biggestLootValue: this.biggestLootValue,
       meshyLootCount: this.meshyLootCount,
       viralMode: this.viralMode,
       muted: audio.muted,

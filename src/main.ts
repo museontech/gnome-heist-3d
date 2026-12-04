@@ -6,7 +6,8 @@ import {
   loadModelFromFile,
   loadModelFromUrl,
 } from './game/modelLoader';
-import { HudSnapshot, SAMPLE_MESHY_PRESETS } from './game/types';
+import { renderWantedPoster } from './game/poster';
+import { HudSnapshot, SAMPLE_MESHY_PRESETS, WantedPosterData } from './game/types';
 
 const app = document.getElementById('app')!;
 const canvasWrap = document.getElementById('canvas-wrap')!;
@@ -26,12 +27,20 @@ const btnOpenLab = document.getElementById('btn-open-lab')!;
 const btnCloseLab = document.getElementById('btn-close-lab')!;
 const meshyDrawer = document.getElementById('meshy-drawer')!;
 const btnLootRain = document.getElementById('btn-loot-rain')!;
+const btnSlipper = document.getElementById('btn-slipper')!;
 const btnGiantMode = document.getElementById('btn-giant-mode')!;
 const btnHorn = document.getElementById('btn-horn')!;
+const btnPoster = document.getElementById('btn-poster')!;
 const btnSpawnCrew = document.getElementById('btn-spawn-crew')!;
 const btnViral = document.getElementById('btn-viral')!;
 const btnReset = document.getElementById('btn-reset')!;
 const btnMute = document.getElementById('btn-mute')!;
+
+const posterModal = document.getElementById('poster-modal')!;
+const posterCanvas = document.getElementById('poster-canvas') as HTMLCanvasElement;
+const btnClosePoster = document.getElementById('btn-close-poster')!;
+const btnDownloadPoster = document.getElementById('btn-download-poster')!;
+const btnPosterAgain = document.getElementById('btn-poster-again')!;
 
 const lootPresetList = document.getElementById('loot-preset-list')!;
 const charPresetList = document.getElementById('char-preset-list')!;
@@ -58,7 +67,15 @@ const apiStatus = document.getElementById('api-status')!;
 
 let apiMode: 'text' | 'image' = 'text';
 
-const engine = new HeistEngine(canvasWrap, bubbleLayer, renderHud);
+async function showWantedPoster(data: WantedPosterData) {
+  await renderWantedPoster(posterCanvas, data);
+  posterModal.classList.remove('hidden');
+  audio.playPosterStamp();
+}
+
+const engine = new HeistEngine(canvasWrap, bubbleLayer, renderHud, (data) => {
+  showWantedPoster(data);
+});
 engine.start();
 
 function renderHud(snap: HudSnapshot) {
@@ -84,7 +101,10 @@ function renderHud(snap: HudSnapshot) {
     hudCombo.classList.add('hidden');
   }
 
-  if (snap.frenzySeconds > 0) {
+  if (snap.slipperCountdown > 0) {
+    hudFrenzy.textContent = `🩴 GIANT SLIPPER IN ${snap.slipperCountdown}s!!`;
+    hudFrenzy.classList.remove('hidden');
+  } else if (snap.frenzySeconds > 0) {
     hudFrenzy.textContent = `🚨 2X CASH · ${snap.frenzySeconds}s`;
     hudFrenzy.classList.remove('hidden');
   } else if (snap.giantSeconds > 0) {
@@ -94,7 +114,11 @@ function renderHud(snap: HudSnapshot) {
     hudFrenzy.classList.add('hidden');
   }
 
-  if (snap.carryingKind === 'gnome' && snap.carryingName) {
+  if (snap.carryingKind === 'mega' && snap.carryingName) {
+    actionPrompt.textContent = `🏋️ TEAM CARRY (${snap.coopCarriers}/${snap.coopRequired} GNOMES): ${snap.carryingName} ($${snap.carryingValue.toLocaleString()}) · WALK TO EXIT!`;
+    actionPrompt.classList.remove('hidden', 'gnome-target');
+    actionPrompt.classList.add('carrying');
+  } else if (snap.carryingKind === 'gnome' && snap.carryingName) {
     actionPrompt.textContent = `HOLDING ${snap.carryingName.toUpperCase()}! · [F] YEET LIKE A BOWLING BALL!! · [E] PUT DOWN`;
     actionPrompt.classList.remove('hidden');
     actionPrompt.classList.add('carrying', 'gnome-target');
@@ -102,6 +126,9 @@ function renderHud(snap: HudSnapshot) {
     actionPrompt.textContent = `CARRYING ${snap.carryingName} ($${snap.carryingValue}) · [F] YEET INTO GREEN EXIT! · [E] DROP`;
     actionPrompt.classList.remove('hidden', 'gnome-target');
     actionPrompt.classList.add('carrying');
+  } else if (snap.nearbyTargetKind === 'mega' && snap.nearbyTargetName) {
+    actionPrompt.textContent = `🏋️ [E] or CLICK — RALLY 3 GNOMES TO CO-OP LIFT ${snap.nearbyTargetName} ($${snap.nearbyTargetValue.toLocaleString()})!!`;
+    actionPrompt.classList.remove('hidden', 'carrying', 'gnome-target');
   } else if (snap.nearbyTargetKind === 'snatch' && snap.nearbyTargetName) {
     actionPrompt.textContent = `[E] or CLICK — SNATCH ${snap.nearbyTargetName} ($${snap.nearbyTargetValue}) OFF BUDDY!`;
     actionPrompt.classList.remove('hidden', 'carrying', 'gnome-target');
@@ -125,8 +152,23 @@ actionPrompt.addEventListener('click', () => {
 // Top-right toolbar
 btnOpenLab.addEventListener('click', () => meshyDrawer.classList.toggle('hidden'));
 btnCloseLab.addEventListener('click', () => meshyDrawer.classList.add('hidden'));
+btnSlipper.addEventListener('click', () => engine.triggerSlipperSlam());
 btnGiantMode.addEventListener('click', () => engine.activateGiantMode());
 btnHorn.addEventListener('click', () => engine.triggerChaosHorn());
+btnPoster.addEventListener('click', () => {
+  showWantedPoster(engine.captureWantedPosterData());
+});
+btnClosePoster.addEventListener('click', () => posterModal.classList.add('hidden'));
+btnPosterAgain.addEventListener('click', () => {
+  posterModal.classList.add('hidden');
+  engine.resetHeist();
+});
+btnDownloadPoster.addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = `gnome-heist-wanted-${Date.now()}.png`;
+  link.href = posterCanvas.toDataURL('image/png');
+  link.click();
+});
 btnLootRain.addEventListener('click', async () => {
   const lootPresets = SAMPLE_MESHY_PRESETS.filter((p) => p.kind === 'loot');
   for (let i = 0; i < lootPresets.length; i++) {

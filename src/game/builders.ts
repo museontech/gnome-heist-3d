@@ -713,3 +713,81 @@ export function buildBuiltinLootMesh(kind: string): { mesh: THREE.Group; radius:
 
   return { mesh: addShadows(g), radius, height };
 }
+
+/**
+ * Giant Human House Slipper that slams down from the ceiling!
+ */
+export function buildGiantSlipperMesh(): THREE.Group {
+  const g = new THREE.Group();
+  // Thick foam sole (4.0m long x 2.0m wide)
+  const sole = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.34, 4.1), m(0xf8fafc, 0.7));
+  sole.position.y = 0.17;
+  // Rounded heel & toe caps
+  const toe = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.34, 20), m(0xf8fafc, 0.7));
+  toe.position.set(0, 0.17, 2.0);
+  const heel = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.34, 20), m(0xf8fafc, 0.7));
+  heel.position.set(0, 0.17, -2.0);
+  // Blue-and-white striped top strap
+  const strap = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 1.6, 18, 1, false, 0, Math.PI), m(0x2563eb, 0.65));
+  strap.rotation.z = Math.PI / 2;
+  strap.rotation.y = Math.PI / 2;
+  strap.position.set(0, 0.34, 0.4);
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.38, 18, 1, false, 0, Math.PI), m(0x38bdf8, 0.5));
+  stripe.rotation.z = Math.PI / 2;
+  stripe.rotation.y = Math.PI / 2;
+  stripe.position.set(0, 0.34, 0.4);
+  // Bright red rubber tread bottom (visible as it descends!)
+  const tread = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.08, 4.4), m(0xef4444, 0.8));
+  tread.position.y = 0.01;
+  g.add(sole, toe, heel, strap, stripe, tread);
+  return addShadows(g);
+}
+
+/**
+ * $5,000 SUPER MEGA CO-OP LOOT: Giant Boss Leather Gaming Chair (Needs 3 Gnomes to Carry!)
+ */
+export function buildMegaGamingChairLoot(): { mesh: THREE.Group; radius: number; height: number } {
+  const g = new THREE.Group();
+  // 5-star gold wheel base
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 1.05), m(0x222228, 0.4, 0.6));
+    arm.position.set(Math.sin(a) * 0.48, 0.16, Math.cos(a) * 0.48);
+    arm.rotation.y = a;
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 10), m(0xffd166, 0.3, 0.7));
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(Math.sin(a) * 0.92, 0.11, Math.cos(a) * 0.92);
+    g.add(arm, wheel);
+  }
+  const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.8, 12), m(0xadb5bd, 0.25, 0.8));
+  piston.position.y = 0.56;
+  // Thick gaming seat cushion
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.28, 1.55), m(0x18181b, 0.55));
+  seat.position.y = 1.04;
+  const seatStripe = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.18, 1.35), m(0xe63946, 0.45));
+  seatStripe.position.y = 1.08;
+  // Tall racing backrest
+  const back = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.05, 0.32), m(0x18181b, 0.5));
+  back.position.set(0, 2.1, -0.68);
+  back.rotation.x = -0.1;
+  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.9, 0.45), m(0xe63946, 0.45));
+  sideL.position.set(-0.76, 2.08, -0.58);
+  const sideR = sideL.clone();
+  sideR.position.x = 0.76;
+  // Gold Boss Headrest Pillow + Crown
+  const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.38, 0.26), m(0xffd166, 0.4, 0.35));
+  pillow.position.set(0, 2.86, -0.54);
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.5, 5), m(0xffc300, 0.2, 0.85));
+  crown.position.set(0, 3.36, -0.66);
+  // Armrests
+  for (const ax of [-0.88, 0.88]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 0.16), m(0x3f3f46, 0.4, 0.5));
+    post.position.set(ax, 1.35, -0.05);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.92), m(0x00f5d4, 0.3, 0.3));
+    pad.position.set(ax, 1.66, 0.05);
+    g.add(post, pad);
+  }
+  g.add(piston, seat, seatStripe, back, sideL, sideR, pillow, crown);
+  return { mesh: addShadows(g), radius: 1.35, height: 3.5 };
+}
+

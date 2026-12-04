@@ -35,9 +35,11 @@
         <div class="hud-right">
           <button class="btn-meshy-hero" id="btn-open-lab">✨ MESHY 3D LAB</button>
           <button class="btn-chaos-fun" id="btn-loot-rain" title="Rain 3 giant Meshy .glb props from the sky!">🌧️ Loot Rain</button>
-          <button class="btn-chaos-fun" id="btn-giant-mode" title="Become MEGA GNOME & punt the Angry Roomba!">🍄 Mega Gnome</button>
-          <button class="btn-hud" id="btn-horn" title="Blow Chaos Horn (Q) so all gnomes stampede!">🎺 [Q] Charge</button>
-          <button class="btn-hud" id="btn-spawn-crew" title="Summon 3 more AI burglar gnomes">🧙 +3 Crew</button>
+          <button class="btn-chaos-fun" id="btn-slipper" title="Drop a GIANT HUMAN SLIPPER from the sky!">🩴 Slipper!</button>
+          <button class="btn-chaos-fun" id="btn-giant-mode" title="Become MEGA GNOME & punt the Angry Roomba!">🍄 Mega</button>
+          <button class="btn-hud" id="btn-horn" title="Blow Chaos Horn (Q) so all gnomes stampede!">🎺 [Q]</button>
+          <button class="btn-hud" id="btn-poster" title="Generate & download your Wanted Poster!">📜 Wanted</button>
+          <button class="btn-hud" id="btn-spawn-crew" title="Summon 3 more AI burglar gnomes">🧙 +3</button>
           <button class="btn-hud" id="btn-viral" title="Toggle 9:16 vertical short-video frame">🎥 9:16</button>
           <button class="btn-hud" id="btn-reset" title="Restock all room loot">🔄</button>
           <button class="btn-hud" id="btn-mute" title="Toggle audio">🔊</button>
@@ -174,6 +176,23 @@
             <div class="status-msg" id="api-status">No API key right now? Use the 1-Click .GLB samples in the other tabs!</div>
           </div>
         </aside>
+
+        <!-- Downloadable Wanted Poster Modal -->
+        <div class="poster-overlay hidden" id="poster-modal">
+          <div class="poster-dialog">
+            <div class="poster-top">
+              <span>📜 YOUR GNOME HEIST WANTED POSTER</span>
+              <button class="drawer-close" id="btn-close-poster">✕</button>
+            </div>
+            <div class="poster-canvas-wrap">
+              <canvas id="poster-canvas"></canvas>
+            </div>
+            <div class="poster-actions">
+              <button class="btn-primary-full" id="btn-download-poster">⬇️ Download Wanted Poster (.PNG)</button>
+              <button class="btn-secondary-full" id="btn-poster-again">🔄 Restock Room &amp; Play Again</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

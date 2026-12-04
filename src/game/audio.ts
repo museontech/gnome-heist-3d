@@ -116,6 +116,26 @@ class HeistAudio {
     this.tone(392, 587, 0.12, 'triangle', 0.08);
     this.tone(587, 784, 0.16, 'sine', 0.09, 0.09);
   }
+
+  playSlipperWhistle() {
+    this.tone(1100, 260, 0.55, 'sine', 0.09);
+  }
+
+  playSlipperSlam() {
+    this.tone(130, 38, 0.28, 'sawtooth', 0.14);
+    this.tone(95, 32, 0.32, 'square', 0.11, 0.03);
+  }
+
+  playPancakePop() {
+    this.tone(220, 740, 0.14, 'sine', 0.09);
+    this.tone(420, 880, 0.12, 'triangle', 0.07, 0.06);
+  }
+
+  playPosterStamp() {
+    this.tone(160, 65, 0.16, 'square', 0.1);
+    this.tone(523, 784, 0.18, 'triangle', 0.08, 0.1);
+    this.tone(784, 1046, 0.24, 'sine', 0.09, 0.2);
+  }
 }
 
 export const audio = new HeistAudio();

@@ -21,6 +21,9 @@ export interface LootItem {
   vel: THREE.Vector3;
   rotVel: THREE.Vector3;
   carrierId: string | null;
+  isMegaCoop?: boolean;
+  requiredCarriers?: number;
+  coopCarrierIds?: string[];
   stolen: boolean;
   isMeshyCustom: boolean;
   priority: boolean;
@@ -53,8 +56,10 @@ export interface GnomeAgent {
   grounded: boolean;
   carryingLootId: string | null;
   carryingGnomeId: string | null; // Player can grab & YEET AI gnomes!
+  coopMegaLootId: string | null; // Lifting a 3-4 gnome co-op super mega loot!
   carriedByPlayer: boolean;
   launchedMissileTimer: number; // When yeeted as a gnome bowling ball!
+  pancakeTimer: number; // Flattened by the Giant Human Slipper!
   bonkTimer: number;
   waddlePhase: number;
   // AI fields:
@@ -75,18 +80,35 @@ export interface HudSnapshot {
   comboLabel: string;
   frenzySeconds: number;
   giantSeconds: number;
+  slipperCountdown: number; // > 0 when Giant Slipper shadow is about to slam!
+  pancakedCount: number;
+  coopCarriers: number;
+  coopRequired: number;
   carryingName: string | null;
   carryingValue: number;
-  carryingKind: 'loot' | 'gnome' | null;
+  carryingKind: 'loot' | 'gnome' | 'mega' | null;
   nearbyTargetName: string | null;
   nearbyTargetValue: number;
-  nearbyTargetKind: 'loot' | 'snatch' | 'gnome' | null;
+  nearbyTargetKind: 'loot' | 'snatch' | 'gnome' | 'mega' | null;
   noiseLevel: number; // 0..100
   alertText: string;
   activeCharacterName: string;
+  biggestLootName: string;
+  biggestLootValue: number;
   meshyLootCount: number;
   viralMode: boolean;
   muted: boolean;
+}
+
+export interface WantedPosterData {
+  characterName: string;
+  cash: number;
+  stolenCount: number;
+  chaosScore: number;
+  biggestLootName: string;
+  biggestLootValue: number;
+  pancakesSurvived: number;
+  mugshotDataUrl: string;
 }
 
 export interface SampleMeshyPreset {
