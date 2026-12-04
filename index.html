@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GNOME HEIST 3D — Tiny Burglars × Meshy 3D</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D Game Stage -->
+      <div id="stage-frame">
+        <div id="canvas-wrap"></div>
+        <div id="bubble-layer"></div>
+
+        <!-- Top-Left Heist Telemetry HUD -->
+        <header class="hud-left">
+          <div class="brand-badge">
+            <span class="brand-title">GNOME HEIST 3D</span>
+            <span class="meshy-chip">MESHY 3D READY</span>
+          </div>
+          <div class="stat-row">
+            <div class="stat-pill cash"><span>💰</span><strong id="hud-cash">$0</strong></div>
+            <div class="stat-pill"><span>📦</span><strong id="hud-stolen">0 / 9</strong></div>
+            <div class="stat-pill"><span>💥</span><strong id="hud-chaos">0</strong></div>
+            <div class="stat-pill noise-pill" title="Angry Roomba locks onto loud gnomes!">
+              <span>🔊</span>
+              <div class="noise-track"><div class="noise-fill" id="hud-noise-fill"></div></div>
+            </div>
+          </div>
+        </header>
+
+        <!-- Top-Right Action Bar -->
+        <div class="hud-right">
+          <button class="btn-meshy-hero" id="btn-open-lab">✨ MESHY 3D LAB</button>
+          <button class="btn-hud" id="btn-spawn-crew" title="Summon 3 more AI burglar gnomes">🧙 +3 Crew</button>
+          <button class="btn-hud" id="btn-viral" title="Toggle 9:16 vertical short-video frame">🎥 9:16 Clip</button>
+          <button class="btn-hud" id="btn-reset" title="Restock all room loot">🔄 Restock</button>
+          <button class="btn-hud" id="btn-mute" title="Toggle audio">🔊</button>
+        </div>
+
+        <!-- Center Event Toast Banner -->
+        <div class="alert-banner hidden" id="alert-banner"></div>
+
+        <!-- Bottom Action Prompt & Controls Strip -->
+        <div class="bottom-hud">
+          <button class="action-prompt hidden" id="action-prompt"></button>
+          <div class="controls-bar">
+            <span><b>WASD</b> Move</span>
+            <span><b>SPACE</b> Climb / Jump</span>
+            <span><b>E</b> Grab / Drop</span>
+            <span><b>F</b> Yeet Loot</span>
+            <span><b>SHIFT</b> Sprint</span>
+            <span><b>Drag</b> Orbit Camera</span>
+          </div>
+        </div>
+
+        <!-- Slide-Out Meshy 3D Lab Drawer -->
+        <aside class="meshy-drawer hidden" id="meshy-drawer">
+          <div class="drawer-head">
+            <div>
+              <div class="drawer-title">✨ MESHY 3D LAB</div>
+              <div class="drawer-sub">Drop Real 3D Loot &amp; Auto-Rigged Burglars Live</div>
+            </div>
+            <button class="drawer-close" id="btn-close-lab">✕</button>
+          </div>
+
+          <div class="drawer-tabs">
+            <button class="tab-btn active" data-tab="loot">📦 3D Loot</button>
+            <button class="tab-btn" data-tab="character">🧙 Character</button>
+            <button class="tab-btn" data-tab="api">⚡ Meshy API</button>
+          </div>
+
+          <!-- TAB 1: DROP 3D LOOT -->
+          <div class="tab-pane" id="pane-loot">
+            <div class="section-label">1-Click Meshy Sample Drops (.GLB)</div>
+            <div class="preset-list" id="loot-preset-list"></div>
+
+            <div class="section-label">Upload Any Meshy 3D Export (.glb .gltf .fbx .obj)</div>
+            <div class="drop-zone" id="loot-drop-zone">
+              <div class="drop-ico">📦</div>
+              <div class="drop-text">Drag &amp; Drop Meshy 3D Model Here</div>
+              <div class="drop-sub">or click to browse .glb / .gltf / .fbx / .obj</div>
+              <input type="file" id="loot-file-input" accept=".glb,.gltf,.fbx,.obj" hidden />
+            </div>
+
+            <div class="field-grid">
+              <label class="field">
+                <span>Loot Name</span>
+                <input type="text" id="loot-name" value="Coworker's Mystery Prop" />
+              </label>
+              <label class="field">
+                <span>Value ($)</span>
+                <input type="number" id="loot-value" value="1500" min="100" max="99999" step="100" />
+              </label>
+            </div>
+            <label class="field">
+              <span>Giant Scale: <strong id="loot-scale-val">1.5x</strong></span>
+              <input type="range" id="loot-scale" min="0.8" max="2.6" step="0.1" value="1.5" />
+            </label>
+            <div class="status-msg" id="loot-status">Drop a Meshy 3D prop — the AI gnome crew will rush to steal it!</div>
+          </div>
+
+          <!-- TAB 2: SWAP AUTO-RIGGED CHARACTER -->
+          <div class="tab-pane hidden" id="pane-character">
+            <div class="active-char-pill">
+              Active Burglar: <strong id="active-char-name">Classic Garden Gnome</strong>
+            </div>
+
+            <label class="check-row">
+              <input type="checkbox" id="apply-to-crew" checked />
+              <span>Swap <b>Entire Gnome Crew</b> (all burglars in room!)</span>
+            </label>
+
+            <div class="section-label">1-Click Meshy Character Swap (.GLB)</div>
+            <div class="preset-list" id="char-preset-list"></div>
+
+            <div class="section-label">Upload Meshy Auto-Rigged Character</div>
+            <div class="drop-zone" id="char-drop-zone">
+              <div class="drop-ico">🧙</div>
+              <div class="drop-text">Drop Meshy Rigged .GLB / .FBX Character</div>
+              <div class="drop-sub">Embedded walk animations play automatically!</div>
+              <input type="file" id="char-file-input" accept=".glb,.gltf,.fbx,.obj" hidden />
+            </div>
+
+            <button class="btn-secondary-full" id="btn-restore-gnomes">↩️ Restore Classic Garden Gnomes</button>
+            <div class="status-msg" id="char-status">Supports Meshy Auto-Rigged clips + cartoon waddle fallback.</div>
+          </div>
+
+          <!-- TAB 3: LIVE MESHY API CONNECTOR -->
+          <div class="tab-pane hidden" id="pane-api">
+            <div class="api-note">
+              Connect your own <b>Meshy API Key</b> (session-only) to run live <b>Text-to-3D</b> or
+              <b>Image-to-3D</b> and beam newly generated models straight into the room!
+            </div>
+
+            <label class="field">
+              <span>Meshy API Key (starts with msy_...)</span>
+              <input type="password" id="meshy-api-key" placeholder="msy_xxxxxxxxxxxxxxxx" />
+            </label>
+
+            <div class="api-mode-row">
+              <button class="mini-tab active" data-apimode="text">✍️ Text-to-3D</button>
+              <button class="mini-tab" data-apimode="image">📷 Image-to-3D</button>
+            </div>
+
+            <div id="api-text-box">
+              <label class="field">
+                <span>3D Loot Prompt</span>
+                <textarea id="meshy-prompt" rows="2">Giant glossy golden rubber chicken trophy wearing sunglasses, stylized game prop</textarea>
+              </label>
+            </div>
+
+            <div id="api-image-box" class="hidden">
+              <label class="field">
+                <span>Upload Real Desk Photo (.png / .jpg)</span>
+                <input type="file" id="meshy-image-file" accept="image/png,image/jpeg,image/webp" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Spawn As</span>
+              <select id="meshy-target-role">
+                <option value="loot">📦 Giant Heist Loot ($2,500)</option>
+                <option value="character">🧙 Swap Entire Burglar Crew</option>
+              </select>
+            </label>
+
+            <button class="btn-primary-full" id="btn-run-meshy-api">✨ Generate with Meshy &amp; Drop Live</button>
+            <div class="status-msg" id="api-status">No API key right now? Use the 1-Click .GLB samples in the other tabs!</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
