@@ -2,12 +2,17 @@ import './styles.css';
 import { audio } from './game/audio';
 import { HeistEngine } from './game/HeistEngine';
 import {
-  generateWithMeshyApi,
+  generateWithLive3DApi,
   loadModelFromFile,
   loadModelFromUrl,
 } from './game/modelLoader';
 import { renderWantedPoster } from './game/poster';
-import { HudSnapshot, SAMPLE_MESHY_PRESETS, WantedPosterData } from './game/types';
+import {
+  HudSnapshot,
+  SAMPLE_3D_PRESETS,
+  SmackToolType,
+  WantedPosterData,
+} from './game/types';
 
 const app = document.getElementById('app')!;
 const canvasWrap = document.getElementById('canvas-wrap')!;
@@ -25,9 +30,8 @@ const activeCharName = document.getElementById('active-char-name')!;
 
 const btnOpenLab = document.getElementById('btn-open-lab')!;
 const btnCloseLab = document.getElementById('btn-close-lab')!;
-const meshyDrawer = document.getElementById('meshy-drawer')!;
+const assetDrawer = document.getElementById('asset-drawer')!;
 const btnLootRain = document.getElementById('btn-loot-rain')!;
-const btnSlipper = document.getElementById('btn-slipper')!;
 const btnGiantMode = document.getElementById('btn-giant-mode')!;
 const btnHorn = document.getElementById('btn-horn')!;
 const btnPoster = document.getElementById('btn-poster')!;
@@ -35,6 +39,7 @@ const btnSpawnCrew = document.getElementById('btn-spawn-crew')!;
 const btnViral = document.getElementById('btn-viral')!;
 const btnReset = document.getElementById('btn-reset')!;
 const btnMute = document.getElementById('btn-mute')!;
+const smackButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-smack]'));
 
 const posterModal = document.getElementById('poster-modal')!;
 const posterCanvas = document.getElementById('poster-canvas') as HTMLCanvasElement;
@@ -55,14 +60,15 @@ const lootStatus = document.getElementById('loot-status')!;
 const charDropZone = document.getElementById('char-drop-zone')!;
 const charFileInput = document.getElementById('char-file-input') as HTMLInputElement;
 const applyToCrewCheck = document.getElementById('apply-to-crew') as HTMLInputElement;
+const btnFlipFacing = document.getElementById('btn-flip-facing')!;
 const btnRestoreGnomes = document.getElementById('btn-restore-gnomes')!;
 const charStatus = document.getElementById('char-status')!;
 
-const meshyApiKeyInput = document.getElementById('meshy-api-key') as HTMLInputElement;
-const meshyPromptInput = document.getElementById('meshy-prompt') as HTMLTextAreaElement;
-const meshyImageFile = document.getElementById('meshy-image-file') as HTMLInputElement;
-const meshyTargetRole = document.getElementById('meshy-target-role') as HTMLSelectElement;
-const btnRunMeshyApi = document.getElementById('btn-run-meshy-api') as HTMLButtonElement;
+const liveApiKeyInput = document.getElementById('live-api-key') as HTMLInputElement;
+const liveApiPromptInput = document.getElementById('live-api-prompt') as HTMLTextAreaElement;
+const liveApiImageFile = document.getElementById('live-api-image') as HTMLInputElement;
+const liveApiRole = document.getElementById('live-api-role') as HTMLSelectElement;
+const btnRunLiveApi = document.getElementById('btn-run-live-api') as HTMLButtonElement;
 const apiStatus = document.getElementById('api-status')!;
 
 let apiMode: 'text' | 'image' = 'text';
@@ -87,6 +93,10 @@ function renderHud(snap: HudSnapshot) {
   btnMute.textContent = snap.muted ? '🔇' : '🔊';
   btnViral.classList.toggle('active', snap.viralMode);
 
+  for (const btn of smackButtons) {
+    btn.classList.toggle('active', btn.dataset.smack === snap.smackTool);
+  }
+
   if (snap.alertText) {
     alertBanner.textContent = snap.alertText;
     alertBanner.classList.remove('hidden');
@@ -101,8 +111,8 @@ function renderHud(snap: HudSnapshot) {
     hudCombo.classList.add('hidden');
   }
 
-  if (snap.slipperCountdown > 0) {
-    hudFrenzy.textContent = `🩴 GIANT SLIPPER IN ${snap.slipperCountdown}s!!`;
+  if (snap.smackCountdown > 0) {
+    hudFrenzy.textContent = `${snap.smackActiveEmoji} ${snap.smackActiveName.toUpperCase()} IN ${snap.smackCountdown}s!!`;
     hudFrenzy.classList.remove('hidden');
   } else if (snap.frenzySeconds > 0) {
     hudFrenzy.textContent = `🚨 2X CASH · ${snap.frenzySeconds}s`;
@@ -150,9 +160,16 @@ actionPrompt.addEventListener('click', () => {
 });
 
 // Top-right toolbar
-btnOpenLab.addEventListener('click', () => meshyDrawer.classList.toggle('hidden'));
-btnCloseLab.addEventListener('click', () => meshyDrawer.classList.add('hidden'));
-btnSlipper.addEventListener('click', () => engine.triggerSlipperSlam());
+btnOpenLab.addEventListener('click', () => assetDrawer.classList.toggle('hidden'));
+btnCloseLab.addEventListener('click', () => assetDrawer.classList.add('hidden'));
+
+for (const btn of smackButtons) {
+  btn.addEventListener('click', () => {
+    const tool = btn.dataset.smack as SmackToolType;
+    engine.triggerSmack(tool);
+  });
+}
+
 btnGiantMode.addEventListener('click', () => engine.activateGiantMode());
 btnHorn.addEventListener('click', () => engine.triggerChaosHorn());
 btnPoster.addEventListener('click', () => {
@@ -170,7 +187,7 @@ btnDownloadPoster.addEventListener('click', () => {
   link.click();
 });
 btnLootRain.addEventListener('click', async () => {
-  const lootPresets = SAMPLE_MESHY_PRESETS.filter((p) => p.kind === 'loot');
+  const lootPresets = SAMPLE_3D_PRESETS.filter((p) => p.kind === 'loot');
   for (let i = 0; i < lootPresets.length; i++) {
     const preset = lootPresets[i];
     setTimeout(async () => {
@@ -212,14 +229,14 @@ lootScaleInput.addEventListener('input', () => {
   lootScaleVal.textContent = `${Number(lootScaleInput.value).toFixed(1)}x`;
 });
 
-// Populate 1-Click Sample Meshy .GLB Presets
 function setStatus(el: HTMLElement, text: string, kind: 'normal' | 'ok' | 'err' = 'normal') {
   el.textContent = text;
   el.classList.remove('ok', 'err');
   if (kind !== 'normal') el.classList.add(kind);
 }
 
-for (const preset of SAMPLE_MESHY_PRESETS) {
+// Populate 1-Click Sample 3D .GLB Presets
+for (const preset of SAMPLE_3D_PRESETS) {
   const card = document.createElement('button');
   card.className = 'preset-card';
   card.dataset.preset = preset.id;
@@ -237,7 +254,7 @@ for (const preset of SAMPLE_MESHY_PRESETS) {
       try {
         const asset = await loadModelFromUrl(preset.url, `${preset.id}.glb`, 1.0);
         engine.dropCustomLoot(asset, preset.name, preset.value, preset.scale);
-        setStatus(lootStatus, `Dropped ${preset.name} ($${preset.value})! Watch the gnome crew rush it!`, 'ok');
+        setStatus(lootStatus, `Dropped ${preset.name} ($${preset.value})! Watch the burglar crew rush it!`, 'ok');
       } catch (err) {
         setStatus(lootStatus, `Failed to load preset: ${(err as Error).message}`, 'err');
       }
@@ -248,10 +265,16 @@ for (const preset of SAMPLE_MESHY_PRESETS) {
       setStatus(charStatus, `Swapping into ${preset.name} (.glb)...`);
       try {
         const asset = await loadModelFromUrl(preset.url, `${preset.id}.glb`, 1.35);
-        engine.applyCustomCharacter(asset, preset.name, applyToCrewCheck.checked);
+        const mode = engine.applyCustomCharacter(asset, preset.name, applyToCrewCheck.checked);
+        const note =
+          mode === 'clip'
+            ? 'Embedded walk clip active!'
+            : mode === 'bones'
+            ? 'Auto humanoid limb-walk active!'
+            : 'Cute elastic chibi hop-walk active!';
         setStatus(
           charStatus,
-          `Swapped ${applyToCrewCheck.checked ? 'entire crew' : 'player'} to ${preset.name}!`,
+          `Swapped ${applyToCrewCheck.checked ? 'entire crew' : 'player'} to ${preset.name}! ${note}`,
           'ok'
         );
       } catch (err) {
@@ -295,7 +318,7 @@ wireDropZone(lootDropZone, lootFileInput, async (file) => {
     const value = Number(lootValueInput.value) || 1500;
     const scale = Number(lootScaleInput.value) || 1.5;
     engine.dropCustomLoot(asset, name, value, scale);
-    setStatus(lootStatus, `Dropped "${name}" ($${value}) onto the desk!`, 'ok');
+    setStatus(lootStatus, `Dropped "${name}" ($${value}) into the room!`, 'ok');
   } catch (err) {
     setStatus(lootStatus, `Model load failed: ${(err as Error).message}`, 'err');
   }
@@ -306,15 +329,22 @@ wireDropZone(charDropZone, charFileInput, async (file) => {
   try {
     const asset = await loadModelFromFile(file, 1.35);
     const label = file.name.replace(/\.[^.]+$/, '');
-    engine.applyCustomCharacter(asset, label, applyToCrewCheck.checked);
+    const mode = engine.applyCustomCharacter(asset, label, applyToCrewCheck.checked);
     const animNote =
-      asset.animations.length > 0
+      mode === 'clip'
         ? `Playing ${asset.animations.length} embedded rig clip(s)!`
-        : 'Applied cartoon waddle animation!';
+        : mode === 'bones'
+        ? 'Detected humanoid bones — natural auto limb-walk active!'
+        : 'Applied cute elastic chibi hop-walk!';
     setStatus(charStatus, `Swapped to "${label}". ${animNote}`, 'ok');
   } catch (err) {
     setStatus(charStatus, `Character load failed: ${(err as Error).message}`, 'err');
   }
+});
+
+btnFlipFacing.addEventListener('click', () => {
+  engine.flipCustomCharacterFacing();
+  setStatus(charStatus, 'Flipped custom 3D character facing 180°!', 'ok');
 });
 
 btnRestoreGnomes.addEventListener('click', () => {
@@ -322,11 +352,11 @@ btnRestoreGnomes.addEventListener('click', () => {
   setStatus(charStatus, 'Classic Garden Gnomes restored!', 'ok');
 });
 
-// Live Meshy API tab logic
-const savedKey = sessionStorage.getItem('meshy_api_key');
-if (savedKey) meshyApiKeyInput.value = savedKey;
-meshyApiKeyInput.addEventListener('change', () => {
-  sessionStorage.setItem('meshy_api_key', meshyApiKeyInput.value.trim());
+// Optional Live 3D Generator API tab logic
+const savedKey = sessionStorage.getItem('live_3d_api_key');
+if (savedKey) liveApiKeyInput.value = savedKey;
+liveApiKeyInput.addEventListener('change', () => {
+  sessionStorage.setItem('live_3d_api_key', liveApiKeyInput.value.trim());
 });
 
 document.querySelectorAll<HTMLButtonElement>('[data-apimode]').forEach((btn) => {
@@ -347,12 +377,12 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-btnRunMeshyApi.addEventListener('click', async () => {
-  const apiKey = meshyApiKeyInput.value.trim();
+btnRunLiveApi.addEventListener('click', async () => {
+  const apiKey = liveApiKeyInput.value.trim();
   if (!apiKey) {
     setStatus(
       apiStatus,
-      'Please enter a Meshy API Key first — or use the 1-Click .GLB samples in the Loot / Character tabs!',
+      'Please enter a 3D API Key first — or use the 1-Click .GLB samples in the Loot / Character tabs!',
       'err'
     );
     return;
@@ -360,7 +390,7 @@ btnRunMeshyApi.addEventListener('click', async () => {
 
   let imageDataUrl: string | undefined;
   if (apiMode === 'image') {
-    const imgFile = meshyImageFile.files?.[0];
+    const imgFile = liveApiImageFile.files?.[0];
     if (!imgFile) {
       setStatus(apiStatus, 'Please select a photo (.png / .jpg) for Image-to-3D first.', 'err');
       return;
@@ -368,29 +398,29 @@ btnRunMeshyApi.addEventListener('click', async () => {
     imageDataUrl = await readFileAsDataUrl(imgFile);
   }
 
-  btnRunMeshyApi.disabled = true;
+  btnRunLiveApi.disabled = true;
   try {
-    const glbUrl = await generateWithMeshyApi({
+    const glbUrl = await generateWithLive3DApi({
       apiKey,
       mode: apiMode,
-      prompt: meshyPromptInput.value.trim(),
+      prompt: liveApiPromptInput.value.trim(),
       imageDataUrl,
       onStatus: (m) => setStatus(apiStatus, m),
     });
-    setStatus(apiStatus, 'Downloading generated Meshy GLB into scene...');
-    const role = meshyTargetRole.value;
-    const asset = await loadModelFromUrl(glbUrl, 'meshy-live.glb', role === 'character' ? 1.35 : 1.0);
+    setStatus(apiStatus, 'Downloading generated 3D GLB into scene...');
+    const role = liveApiRole.value;
+    const asset = await loadModelFromUrl(glbUrl, 'live-3d.glb', role === 'character' ? 1.35 : 1.0);
     if (role === 'character') {
-      engine.applyCustomCharacter(asset, 'Meshy Live Character', true);
-      setStatus(apiStatus, 'Live Meshy 3D character swapped onto the entire crew!', 'ok');
+      engine.applyCustomCharacter(asset, 'Custom AI 3D Character', true);
+      setStatus(apiStatus, 'Live 3D character swapped onto the entire crew!', 'ok');
     } else {
-      const label = apiMode === 'text' ? meshyPromptInput.value.trim().slice(0, 26) : 'Scanned Desk Item';
+      const label = apiMode === 'text' ? liveApiPromptInput.value.trim().slice(0, 26) : 'Scanned Desk Item';
       engine.dropCustomLoot(asset, label, 2500, 1.55);
-      setStatus(apiStatus, `Live Meshy 3D loot "${label}" dropped into the room!`, 'ok');
+      setStatus(apiStatus, `Live 3D loot "${label}" dropped into the room!`, 'ok');
     }
   } catch (err) {
     setStatus(apiStatus, `${(err as Error).message}`, 'err');
   } finally {
-    btnRunMeshyApi.disabled = false;
+    btnRunLiveApi.disabled = false;
   }
 });

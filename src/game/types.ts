@@ -1,20 +1,92 @@
 import * as THREE from 'three';
 
+export type SmackToolType = 'slipper' | 'pan' | 'swatter' | 'mallet';
+
+export interface SmackToolMeta {
+  id: SmackToolType;
+  emoji: string;
+  name: string;
+  shortName: string;
+  warningText: string;
+  color: number;
+}
+
+export const SMACK_TOOLS: SmackToolMeta[] = [
+  {
+    id: 'slipper',
+    emoji: '🩴',
+    name: 'Giant House Slipper',
+    shortName: 'Slipper',
+    warningText: '🩴 GIANT HOUSE SLIPPER INCOMING!! DODGE THE RED SHADOW!!',
+    color: 0xef4444,
+  },
+  {
+    id: 'pan',
+    emoji: '🍳',
+    name: 'Cast-Iron Frying Pan',
+    shortName: 'Frying Pan',
+    warningText: '🍳 GIANT FRYING PAN SWINGING DOWN!! WATCH YOUR HEAD!!',
+    color: 0xf59e0b,
+  },
+  {
+    id: 'swatter',
+    emoji: '🦟',
+    name: 'Mega Fly Swatter',
+    shortName: 'Swatter',
+    warningText: '🦟 MEGA FLY SWATTER LOCKED ON!! SCATTER!!',
+    color: 0xec4899,
+  },
+  {
+    id: 'mallet',
+    emoji: '🔨',
+    name: 'Squeaky Toy Mallet',
+    shortName: 'Mallet',
+    warningText: '🔨 GIANT SQUEAKY MALLET INCOMING!! BOUNCE ALERT!!',
+    color: 0xfacc15,
+  },
+];
+
 export interface PlatformBox {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
   topY: number;
+  minY?: number;
   solid?: boolean;
   label?: string;
+}
+
+export interface SolidCylinder {
+  x: number;
+  z: number;
+  radius: number;
+  minY: number;
+  topY: number;
+  label?: string;
+}
+
+export interface ProceduralBoneRig {
+  hips?: THREE.Bone;
+  spine?: THREE.Bone;
+  head?: THREE.Bone;
+  leftUpLeg?: THREE.Bone;
+  rightUpLeg?: THREE.Bone;
+  leftLeg?: THREE.Bone;
+  rightLeg?: THREE.Bone;
+  leftArm?: THREE.Bone;
+  rightArm?: THREE.Bone;
+  leftForeArm?: THREE.Bone;
+  rightForeArm?: THREE.Bone;
+  restQuats: Map<THREE.Bone, THREE.Quaternion>;
+  restHipsY: number;
 }
 
 export interface LootItem {
   id: string;
   name: string;
   value: number;
-  weight: number; // 0.6 (light) to 1.8 (chonk)
+  weight: number;
   mesh: THREE.Object3D;
   radius: number;
   height: number;
@@ -25,7 +97,7 @@ export interface LootItem {
   requiredCarriers?: number;
   coopCarrierIds?: string[];
   stolen: boolean;
-  isMeshyCustom: boolean;
+  isCustom3D: boolean;
   priority: boolean;
   highlightRing?: THREE.Mesh;
   dropBeamTimer: number;
@@ -38,6 +110,7 @@ export interface KnockProp {
   radius: number;
   halfH: number;
   restY: number;
+  tiltRestY: number;
   fallen: boolean;
 }
 
@@ -46,23 +119,35 @@ export interface GnomeAgent {
   name: string;
   isPlayer: boolean;
   root: THREE.Group;
-  visual: THREE.Object3D;
+  visual: THREE.Group; // Outer animated holder (bounce, squash-stretch, hip sway)
+  modelInner: THREE.Object3D; // Actual character mesh inside visual (for facing flip)
+  contactShadow: THREE.Mesh;
   mixer: THREE.AnimationMixer | null;
+  walkAction: THREE.AnimationAction | null;
+  idleAction: THREE.AnimationAction | null;
+  proceduralRig: ProceduralBoneRig | null;
   hasRigAnims: boolean;
+  isCustomModel: boolean;
+  characterHeight: number;
+  facingFlipY: number;
   hatColor: number;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   yaw: number;
   grounded: boolean;
+  wasGrounded: boolean;
   carryingLootId: string | null;
-  carryingGnomeId: string | null; // Player can grab & YEET AI gnomes!
-  coopMegaLootId: string | null; // Lifting a 3-4 gnome co-op super mega loot!
+  carryingGnomeId: string | null;
+  coopMegaLootId: string | null;
   carriedByPlayer: boolean;
-  launchedMissileTimer: number; // When yeeted as a gnome bowling ball!
-  pancakeTimer: number; // Flattened by the Giant Human Slipper!
+  launchedMissileTimer: number;
+  pancakeTimer: number;
+  bounceLockTimer: number; // Extra comedy bounce after Squeaky Mallet!
   bonkTimer: number;
   waddlePhase: number;
-  // AI fields:
+  strideBlend: number; // Smooth 0..1 walk transition for natural acceleration/deceleration
+  landingSquish: number; // Springy landing squish & jump stretch
+  idleSeed: number;
   aiState: 'follow' | 'seek' | 'haul' | 'flee' | 'celebrate';
   aiTargetLootId: string | null;
   aiTimer: number;
@@ -80,7 +165,10 @@ export interface HudSnapshot {
   comboLabel: string;
   frenzySeconds: number;
   giantSeconds: number;
-  slipperCountdown: number; // > 0 when Giant Slipper shadow is about to slam!
+  smackTool: SmackToolType;
+  smackCountdown: number;
+  smackActiveEmoji: string;
+  smackActiveName: string;
   pancakedCount: number;
   coopCarriers: number;
   coopRequired: number;
@@ -90,12 +178,12 @@ export interface HudSnapshot {
   nearbyTargetName: string | null;
   nearbyTargetValue: number;
   nearbyTargetKind: 'loot' | 'snatch' | 'gnome' | 'mega' | null;
-  noiseLevel: number; // 0..100
+  noiseLevel: number;
   alertText: string;
   activeCharacterName: string;
   biggestLootName: string;
   biggestLootValue: number;
-  meshyLootCount: number;
+  customLootCount: number;
   viralMode: boolean;
   muted: boolean;
 }
@@ -111,7 +199,7 @@ export interface WantedPosterData {
   mugshotDataUrl: string;
 }
 
-export interface SampleMeshyPreset {
+export interface Sample3DPreset {
   id: string;
   name: string;
   url: string;
@@ -122,7 +210,7 @@ export interface SampleMeshyPreset {
   promptHint: string;
 }
 
-export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
+export const SAMPLE_3D_PRESETS: Sample3DPreset[] = [
   {
     id: 'golden-toaster',
     name: 'Golden Pop-Up Toaster',
@@ -130,7 +218,7 @@ export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
     value: 1500,
     scale: 1.75,
     kind: 'loot',
-    tag: 'Text-to-3D',
+    tag: '3D Prop',
     promptHint: 'Shiny golden retro chrome pop-up toaster with crispy toast',
   },
   {
@@ -140,8 +228,8 @@ export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
     value: 1200,
     scale: 1.7,
     kind: 'loot',
-    tag: 'Image-to-3D',
-    promptHint: 'Photo of coworker giant teal ceramic coffee mug with gold badge',
+    tag: 'Scanned 3D',
+    promptHint: 'Oversized teal ceramic office mug with gold badge',
   },
   {
     id: 'cyber-duck-trophy',
@@ -150,7 +238,7 @@ export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
     value: 2000,
     scale: 1.8,
     kind: 'loot',
-    tag: 'Text-to-3D',
+    tag: '3D Prop',
     promptHint: 'Neon visor golden rubber duck trophy wearing pink crown',
   },
   {
@@ -160,7 +248,7 @@ export const SAMPLE_MESHY_PRESETS: SampleMeshyPreset[] = [
     value: 0,
     scale: 1.0,
     kind: 'character',
-    tag: 'Auto-Rig Character',
-    promptHint: 'Corporate suit lime-green 3-eyed alien wearing black burglar mask',
+    tag: '3D Character',
+    promptHint: 'Corporate suit lime-green 3-eyed alien wearing burglar mask',
   },
 ];

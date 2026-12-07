@@ -79,19 +79,19 @@ export function renderWantedPoster(canvas: HTMLCanvasElement, data: WantedPoster
       ctx.lineWidth = 6;
       ctx.strokeRect(mx, my, mw, mh);
 
-      // Slanted red rubber stamp
+      // Slanted red rubber stamp (brand-free!)
       ctx.save();
       ctx.translate(mx + mw - 110, my + mh - 46);
       ctx.rotate(-0.18);
       ctx.strokeStyle = '#dc2626';
       ctx.lineWidth = 4;
       ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
-      ctx.fillRect(-120, -28, 240, 56);
-      ctx.strokeRect(-120, -28, 240, 56);
+      ctx.fillRect(-126, -28, 252, 56);
+      ctx.strokeRect(-126, -28, 252, 56);
       ctx.fillStyle = '#dc2626';
       ctx.font = '900 20px -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('MESHY 3D SUSPECT', 0, 7);
+      ctx.fillText('MOST WANTED 3D', 0, 7);
       ctx.restore();
 
       // Bounty amount
@@ -117,7 +117,7 @@ export function renderWantedPoster(canvas: HTMLCanvasElement, data: WantedPoster
         ['SUSPECT ALIAS:', data.characterName],
         ['BIGGEST HEIST:', `${data.biggestLootName} ($${data.biggestLootValue.toLocaleString()})`],
         ['ITEMS STOLEN:', `${data.stolenCount} Oversized Office Props`],
-        ['CHAOS & SLIPPERS:', `${data.chaosScore.toLocaleString()} Chaos · Flattened ${data.pancakesSurvived}x`],
+        ['CHAOS & SMACKS:', `${data.chaosScore.toLocaleString()} Chaos · Smacked ${data.pancakesSurvived}x`],
       ];
 
       let ry = 804;
@@ -131,18 +131,17 @@ export function renderWantedPoster(canvas: HTMLCanvasElement, data: WantedPoster
         ry += 36;
       }
 
-      // Footer tagline
+      // Footer tagline (brand-free!)
       ctx.textAlign = 'center';
       ctx.fillStyle = '#57361d';
       ctx.font = '800 16px -apple-system, sans-serif';
-      ctx.fillText('GNOME HEIST 3D  ·  POWERED BY MESHY 3D  ·  SHARE YOUR HEIST!', W / 2, 968);
+      ctx.fillText('GNOME HEIST 3D  ·  TINY BURGLARS · GIANT CHAOS  ·  SHARE YOUR HEIST!', W / 2, 968);
       resolve();
     };
 
     if (data.mugshotDataUrl) {
       const img = new Image();
       img.onload = () => {
-        // Center-crop the live 3D screenshot cleanly into the mugshot box
         const imgRatio = img.width / img.height;
         const boxRatio = mw / mh;
         let sx = 0;

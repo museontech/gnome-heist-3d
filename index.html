@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GNOME HEIST 3D — Tiny Burglars × Meshy 3D</title>
+    <title>GNOME HEIST 3D — Tiny Burglars · Giant Chaos</title>
   </head>
   <body>
     <div id="app">
@@ -16,15 +16,15 @@
         <header class="hud-left">
           <div class="brand-badge">
             <span class="brand-title">GNOME HEIST 3D</span>
-            <span class="meshy-chip">MESHY 3D READY</span>
+            <span class="studio-chip">CUSTOM 3D READY</span>
           </div>
           <div class="stat-row">
             <div class="stat-pill cash"><span>💰</span><strong id="hud-cash">$0</strong></div>
-            <div class="stat-pill"><span>📦</span><strong id="hud-stolen">0 / 9</strong></div>
+            <div class="stat-pill"><span>📦</span><strong id="hud-stolen">0 / 10</strong></div>
             <div class="stat-pill"><span>💥</span><strong id="hud-chaos">0</strong></div>
             <div class="stat-pill combo-pill hidden" id="hud-combo">🔥 2X</div>
             <div class="stat-pill frenzy-pill hidden" id="hud-frenzy">🚨 2X CASH 15s</div>
-            <div class="stat-pill noise-pill" title="Angry Roomba locks onto loud gnomes!">
+            <div class="stat-pill noise-pill" title="Angry Roomba & Giant Smackers lock onto loud gnomes!">
               <span>🔊</span>
               <div class="noise-track"><div class="noise-fill" id="hud-noise-fill"></div></div>
             </div>
@@ -33,9 +33,18 @@
 
         <!-- Top-Right Action Bar -->
         <div class="hud-right">
-          <button class="btn-meshy-hero" id="btn-open-lab">✨ MESHY 3D LAB</button>
-          <button class="btn-chaos-fun" id="btn-loot-rain" title="Rain 3 giant Meshy .glb props from the sky!">🌧️ Loot Rain</button>
-          <button class="btn-chaos-fun" id="btn-slipper" title="Drop a GIANT HUMAN SLIPPER from the sky!">🩴 Slipper!</button>
+          <button class="btn-lab-hero" id="btn-open-lab">✨ 3D ASSET LAB</button>
+
+          <!-- 4-Weapon Giant Smacker Arsenal -->
+          <div class="smack-bar" title="Click any Giant Smacker to drop it! Or press [R] to cycle">
+            <span class="smack-label">SMACK</span>
+            <button class="smack-btn active" data-smack="slipper" title="Giant House Slipper — Pancake Slam!">🩴</button>
+            <button class="smack-btn" data-smack="pan" title="Cast-Iron Frying Pan — Sky-High Clang Launch!">🍳</button>
+            <button class="smack-btn" data-smack="swatter" title="Mega Fly Swatter — Whip-Fast Sideways Slap!">🦟</button>
+            <button class="smack-btn" data-smack="mallet" title="Squeaky Toy Mallet — Triple Rubber-Ball Bounce!">🔨</button>
+          </div>
+
+          <button class="btn-chaos-fun" id="btn-loot-rain" title="Rain 3 giant 3D props from the sky!">🌧️ Loot Rain</button>
           <button class="btn-chaos-fun" id="btn-giant-mode" title="Become MEGA GNOME & punt the Angry Roomba!">🍄 Mega</button>
           <button class="btn-hud" id="btn-horn" title="Blow Chaos Horn (Q) so all gnomes stampede!">🎺 [Q]</button>
           <button class="btn-hud" id="btn-poster" title="Generate & download your Wanted Poster!">📜 Wanted</button>
@@ -57,16 +66,17 @@
             <span><b>E / Click</b> Grab Loot or Buddy</span>
             <span><b>F</b> Yeet!</span>
             <span><b>Q</b> Chaos Horn</span>
+            <span><b>R</b> Giant Smacker</span>
             <span><b>Drag</b> Orbit</span>
           </div>
         </div>
 
-        <!-- Slide-Out Meshy 3D Lab Drawer -->
-        <aside class="meshy-drawer hidden" id="meshy-drawer">
+        <!-- Slide-Out 3D Asset Lab Drawer -->
+        <aside class="asset-drawer hidden" id="asset-drawer">
           <div class="drawer-head">
             <div>
-              <div class="drawer-title">✨ MESHY 3D LAB</div>
-              <div class="drawer-sub">Drop Real 3D Loot &amp; Auto-Rigged Burglars Live</div>
+              <div class="drawer-title">✨ 3D ASSET LAB</div>
+              <div class="drawer-sub">Drop Custom 3D Loot &amp; Animated Burglars Live</div>
             </div>
             <button class="drawer-close" id="btn-close-lab">✕</button>
           </div>
@@ -74,18 +84,18 @@
           <div class="drawer-tabs">
             <button class="tab-btn active" data-tab="loot">📦 3D Loot</button>
             <button class="tab-btn" data-tab="character">🧙 Character</button>
-            <button class="tab-btn" data-tab="api">⚡ Meshy API</button>
+            <button class="tab-btn" data-tab="api">⚡ AI 3D API</button>
           </div>
 
           <!-- TAB 1: DROP 3D LOOT -->
           <div class="tab-pane" id="pane-loot">
-            <div class="section-label">1-Click Meshy Sample Drops (.GLB)</div>
+            <div class="section-label">1-Click 3D Sample Drops (.GLB)</div>
             <div class="preset-list" id="loot-preset-list"></div>
 
-            <div class="section-label">Upload Any Meshy 3D Export (.glb .gltf .fbx .obj)</div>
+            <div class="section-label">Upload Any 3D Model (.glb .gltf .fbx .obj)</div>
             <div class="drop-zone" id="loot-drop-zone">
               <div class="drop-ico">📦</div>
-              <div class="drop-text">Drag &amp; Drop Meshy 3D Model Here</div>
+              <div class="drop-text">Drag &amp; Drop 3D Model Here</div>
               <div class="drop-sub">or click to browse .glb / .gltf / .fbx / .obj</div>
               <input type="file" id="loot-file-input" accept=".glb,.gltf,.fbx,.obj" hidden />
             </div>
@@ -104,10 +114,10 @@
               <span>Giant Scale: <strong id="loot-scale-val">1.5x</strong></span>
               <input type="range" id="loot-scale" min="0.8" max="2.6" step="0.1" value="1.5" />
             </label>
-            <div class="status-msg" id="loot-status">Drop a Meshy 3D prop — the AI gnome crew will rush to steal it!</div>
+            <div class="status-msg" id="loot-status">Drop any 3D prop — the burglar crew will rush to steal it!</div>
           </div>
 
-          <!-- TAB 2: SWAP AUTO-RIGGED CHARACTER -->
+          <!-- TAB 2: SWAP CUSTOM 3D CHARACTER -->
           <div class="tab-pane hidden" id="pane-character">
             <div class="active-char-pill">
               Active Burglar: <strong id="active-char-name">Classic Garden Gnome</strong>
@@ -115,34 +125,39 @@
 
             <label class="check-row">
               <input type="checkbox" id="apply-to-crew" checked />
-              <span>Swap <b>Entire Gnome Crew</b> (all burglars in room!)</span>
+              <span>Swap <b>Entire Burglar Crew</b> (all burglars in room!)</span>
             </label>
 
-            <div class="section-label">1-Click Meshy Character Swap (.GLB)</div>
+            <div class="section-label">1-Click 3D Character Swap (.GLB)</div>
             <div class="preset-list" id="char-preset-list"></div>
 
-            <div class="section-label">Upload Meshy Auto-Rigged Character</div>
+            <div class="section-label">Upload Custom 3D Character</div>
             <div class="drop-zone" id="char-drop-zone">
               <div class="drop-ico">🧙</div>
-              <div class="drop-text">Drop Meshy Rigged .GLB / .FBX Character</div>
-              <div class="drop-sub">Embedded walk animations play automatically!</div>
+              <div class="drop-text">Drop Custom .GLB / .FBX / .OBJ Character</div>
+              <div class="drop-sub">Walk clips, humanoid auto-bones &amp; elastic chibi hop-walk!</div>
               <input type="file" id="char-file-input" accept=".glb,.gltf,.fbx,.obj" hidden />
             </div>
 
-            <button class="btn-secondary-full" id="btn-restore-gnomes">↩️ Restore Classic Garden Gnomes</button>
-            <div class="status-msg" id="char-status">Supports Meshy Auto-Rigged clips + cartoon waddle fallback.</div>
+            <div class="char-action-row">
+              <button class="btn-secondary-full" id="btn-flip-facing" title="Rotate imported character 180° if it faces backwards">
+                🔄 Flip Front (180°)
+              </button>
+              <button class="btn-secondary-full" id="btn-restore-gnomes">↩️ Classic Gnomes</button>
+            </div>
+            <div class="status-msg" id="char-status">Auto-detects walk clips, humanoid bones, or applies cute elastic chibi bounce!</div>
           </div>
 
-          <!-- TAB 3: LIVE MESHY API CONNECTOR -->
+          <!-- TAB 3: LIVE 3D GENERATOR API CONNECTOR -->
           <div class="tab-pane hidden" id="pane-api">
             <div class="api-note">
-              Connect your own <b>Meshy API Key</b> (session-only) to run live <b>Text-to-3D</b> or
+              Connect your own <b>3D Generator API Key</b> (session-only) to run live <b>Text-to-3D</b> or
               <b>Image-to-3D</b> and beam newly generated models straight into the room!
             </div>
 
             <label class="field">
-              <span>Meshy API Key (starts with msy_...)</span>
-              <input type="password" id="meshy-api-key" placeholder="msy_xxxxxxxxxxxxxxxx" />
+              <span>3D API Key</span>
+              <input type="password" id="live-api-key" placeholder="Enter your API key..." />
             </label>
 
             <div class="api-mode-row">
@@ -152,27 +167,27 @@
 
             <div id="api-text-box">
               <label class="field">
-                <span>3D Loot Prompt</span>
-                <textarea id="meshy-prompt" rows="2">Giant glossy golden rubber chicken trophy wearing sunglasses, stylized game prop</textarea>
+                <span>3D Model Prompt</span>
+                <textarea id="live-api-prompt" rows="2">Giant glossy golden rubber chicken trophy wearing sunglasses, stylized game prop</textarea>
               </label>
             </div>
 
             <div id="api-image-box" class="hidden">
               <label class="field">
                 <span>Upload Real Desk Photo (.png / .jpg)</span>
-                <input type="file" id="meshy-image-file" accept="image/png,image/jpeg,image/webp" />
+                <input type="file" id="live-api-image" accept="image/png,image/jpeg,image/webp" />
               </label>
             </div>
 
             <label class="field">
               <span>Spawn As</span>
-              <select id="meshy-target-role">
+              <select id="live-api-role">
                 <option value="loot">📦 Giant Heist Loot ($2,500)</option>
                 <option value="character">🧙 Swap Entire Burglar Crew</option>
               </select>
             </label>
 
-            <button class="btn-primary-full" id="btn-run-meshy-api">✨ Generate with Meshy &amp; Drop Live</button>
+            <button class="btn-primary-full" id="btn-run-live-api">✨ Generate 3D &amp; Drop Live</button>
             <div class="status-msg" id="api-status">No API key right now? Use the 1-Click .GLB samples in the other tabs!</div>
           </div>
         </aside>

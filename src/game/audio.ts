@@ -106,7 +106,7 @@ class HeistAudio {
     this.tone(480, 170, 0.24, 'sine', 0.09, 0.05);
   }
 
-  playMeshyDrop() {
+  playCustomDrop() {
     this.tone(220, 880, 0.35, 'sine', 0.09);
     this.tone(440, 1174, 0.28, 'triangle', 0.08, 0.14);
     this.tone(140, 55, 0.22, 'square', 0.09, 0.36);
@@ -117,13 +117,36 @@ class HeistAudio {
     this.tone(587, 784, 0.16, 'sine', 0.09, 0.09);
   }
 
-  playSlipperWhistle() {
+  playSmackWhistle() {
     this.tone(1100, 260, 0.55, 'sine', 0.09);
   }
 
   playSlipperSlam() {
     this.tone(130, 38, 0.28, 'sawtooth', 0.14);
     this.tone(95, 32, 0.32, 'square', 0.11, 0.03);
+  }
+
+  playPanClang() {
+    // Classic cast-iron frying pan BONK-CLANG!
+    this.tone(860, 620, 0.42, 'triangle', 0.13);
+    this.tone(1310, 980, 0.36, 'sine', 0.1, 0.01);
+    this.tone(495, 370, 0.48, 'square', 0.07, 0.015);
+    this.tone(160, 52, 0.2, 'sawtooth', 0.11);
+  }
+
+  playSwatterSnap() {
+    // Lightning-fast whip-crack slap!
+    this.tone(1650, 220, 0.1, 'sawtooth', 0.12);
+    this.tone(920, 140, 0.14, 'square', 0.09, 0.02);
+    this.tone(420, 820, 0.12, 'triangle', 0.07, 0.05);
+  }
+
+  playMalletSqueak() {
+    // Carnival rubber squeaky hammer: THUD + double SQUEAK!
+    this.tone(165, 58, 0.22, 'sawtooth', 0.12);
+    this.tone(920, 1520, 0.09, 'sine', 0.11, 0.02);
+    this.tone(1480, 820, 0.11, 'sine', 0.1, 0.11);
+    this.tone(340, 690, 0.16, 'triangle', 0.08, 0.16);
   }
 
   playPancakePop() {
