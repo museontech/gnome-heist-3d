@@ -142,54 +142,95 @@ function buildCyberDuckTrophy() {
   return g;
 }
 
-// 4. Alien Suit Burglar (Meshy Character Swap sample!)
+// 4. Articulated 3-Eyed Alien Suit Burglar (with proper hip & shoulder limb pivots for real walking!)
 function buildAlienBurglar() {
   const g = new THREE.Group();
-  // Legs
-  for (const dx of [-0.14, 0.14]) {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.18, 6, 10), mat(0x1e222b, 0.6, 0.1));
-    leg.position.set(dx, 0.16, 0);
-    g.add(leg);
-  }
-  // Suit torso
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.46, 14), mat(0x2b2d42, 0.5, 0.15));
-  torso.position.y = 0.52;
-  g.add(torso);
-  // Red tie
-  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.04), mat(0xef233c, 0.4, 0.1));
-  tie.position.set(0, 0.52, 0.23);
-  g.add(tie);
-  // Arms
-  for (const dx of [-0.3, 0.3]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.22, 6, 10), mat(0x2b2d42, 0.5, 0.15));
-    arm.position.set(dx, 0.54, 0.04);
-    arm.rotation.z = dx > 0 ? -0.35 : 0.35;
-    g.add(arm);
-  }
-  // Lime green alien head
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), mat(0x70e000, 0.35, 0.1));
+  g.name = 'AlienBurglarRoot';
+
+  const hips = new THREE.Group();
+  hips.name = 'Hips';
+  hips.position.y = 0.36;
+  g.add(hips);
+
+  // Articulated Left & Right Legs with dress shoes!
+  const makeLeg = (name, dx) => {
+    const legPivot = new THREE.Group();
+    legPivot.name = name;
+    legPivot.position.set(dx, 0, 0);
+    const pant = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.2, 6, 12), mat(0x1f2430, 0.65, 0.1));
+    pant.position.y = -0.15;
+    const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.1, 6, 10), mat(0x111318, 0.4, 0.25));
+    shoe.rotation.x = Math.PI / 2;
+    shoe.position.set(0, -0.3, 0.045);
+    legPivot.add(pant, shoe);
+    return legPivot;
+  };
+  hips.add(makeLeg('LeftUpLeg', 0.135));
+  hips.add(makeLeg('RightUpLeg', -0.135));
+
+  // Spine / Torso
+  const spine = new THREE.Group();
+  spine.name = 'Spine';
+  spine.position.y = 0.06;
+  hips.add(spine);
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.25, 0.44, 16), mat(0x2b3044, 0.55, 0.12));
+  torso.position.y = 0.2;
+  spine.add(torso);
+  const shirtV = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.18, 4), mat(0xe8e4dc, 0.7, 0.05));
+  shirtV.rotation.x = Math.PI;
+  shirtV.position.set(0, 0.34, 0.19);
+  spine.add(shirtV);
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.26, 0.04), mat(0xc93545, 0.48, 0.1));
+  tie.position.set(0, 0.21, 0.23);
+  spine.add(tie);
+
+  // Articulated Left & Right Arms hanging naturally at sides with green alien hands!
+  const makeArm = (name, dx) => {
+    const armPivot = new THREE.Group();
+    armPivot.name = name;
+    armPivot.position.set(dx, 0.36, 0);
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.064, 0.22, 6, 10), mat(0x2b3044, 0.55, 0.12));
+    sleeve.position.y = -0.13;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.066, 0.04, 10), mat(0xe8e4dc, 0.7, 0.05));
+    cuff.position.y = -0.24;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 10), mat(0x63ba2d, 0.42, 0.08));
+    hand.position.y = -0.29;
+    armPivot.add(sleeve, cuff, hand);
+    armPivot.rotation.z = dx > 0 ? 0.12 : -0.12;
+    return armPivot;
+  };
+  spine.add(makeArm('LeftArm', 0.285));
+  spine.add(makeArm('RightArm', -0.285));
+
+  // Articulated Head Pivot
+  const headPivot = new THREE.Group();
+  headPivot.name = 'Head';
+  headPivot.position.y = 0.46;
+  spine.add(headPivot);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 14), mat(0x63ba2d, 0.42, 0.08));
   head.scale.set(1.08, 0.92, 0.96);
-  head.position.y = 0.96;
-  g.add(head);
-  // Black burglar mask band
-  const mask = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.13, 0.16), mat(0x111116, 0.6, 0.1));
-  mask.position.set(0, 0.97, 0.2);
-  g.add(mask);
-  // 3 glowing yellow eyes
+  head.position.y = 0.19;
+  headPivot.add(head);
+
+  const mask = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.15), mat(0x14161c, 0.6, 0.1));
+  mask.position.set(0, 0.2, 0.19);
+  headPivot.add(mask);
+
   for (const ex of [-0.12, 0, 0.12]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), mat(0xffee32, 0.1, 0.2));
-    eye.position.set(ex, 0.98 + (ex === 0 ? 0.05 : 0), 0.28);
-    g.add(eye);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), mat(0xf2d238, 0.15, 0.2));
+    eye.position.set(ex, 0.21 + (ex === 0 ? 0.045 : 0), 0.27);
+    headPivot.add(eye);
   }
-  // Twin antennae
-  for (const ax of [-0.14, 0.14]) {
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.24, 8), mat(0x70e000, 0.4, 0.1));
-    stalk.position.set(ax, 1.28, 0);
+  for (const ax of [-0.13, 0.13]) {
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), mat(0x63ba2d, 0.45, 0.08));
+    stalk.position.set(ax, 0.49, 0);
     stalk.rotation.z = ax > 0 ? -0.3 : 0.3;
-    g.add(stalk);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), mat(0x00f5d4, 0.2, 0.4));
-    orb.position.set(ax * 1.4, 1.4, 0);
-    g.add(orb);
+    headPivot.add(stalk);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), mat(0x28c7b7, 0.25, 0.35));
+    orb.position.set(ax * 1.4, 0.61, 0);
+    headPivot.add(orb);
   }
 
   return g;

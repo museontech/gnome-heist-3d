@@ -305,14 +305,16 @@ for (const preset of SAMPLE_3D_PRESETS) {
     card.addEventListener('click', async () => {
       setStatus(charStatus, `Swapping into ${preset.name} (.glb)...`);
       try {
-        const asset = await loadModelFromUrl(preset.url, `${preset.id}.glb`, 1.35);
+        const asset = await loadModelFromUrl(preset.url, `${preset.id}.glb`, 1.35, true);
         const mode = engine.applyCustomCharacter(asset, preset.name, applyToCrewCheck.checked);
         const note =
           mode === 'clip'
             ? 'Embedded walk clip active!'
             : mode === 'bones'
-            ? 'Auto humanoid limb-walk active!'
-            : 'Cute elastic chibi hop-walk active!';
+            ? asset.autoSkinned
+              ? 'Auto-rigged real leg stride & arm swing active!'
+              : 'Real leg stride & natural arm swing active!'
+            : 'Steady character walk active!';
         setStatus(
           charStatus,
           `Swapped ${applyToCrewCheck.checked ? 'entire crew' : 'player'} to ${preset.name}! ${note}`,
@@ -366,17 +368,19 @@ wireDropZone(lootDropZone, lootFileInput, async (file) => {
 });
 
 wireDropZone(charDropZone, charFileInput, async (file) => {
-  setStatus(charStatus, `Loading character ${file.name}...`);
+  setStatus(charStatus, `Loading & auto-rigging ${file.name}...`);
   try {
-    const asset = await loadModelFromFile(file, 1.35);
+    const asset = await loadModelFromFile(file, 1.35, true);
     const label = file.name.replace(/\.[^.]+$/, '');
     const mode = engine.applyCustomCharacter(asset, label, applyToCrewCheck.checked);
     const animNote =
       mode === 'clip'
-        ? `Playing ${asset.animations.length} embedded rig clip(s)!`
+        ? `Playing ${asset.animations.length} embedded walk clip(s)!`
         : mode === 'bones'
-        ? 'Detected humanoid bones — natural auto limb-walk active!'
-        : 'Applied cute elastic chibi hop-walk!';
+        ? asset.autoSkinned
+          ? 'Auto-rigged mesh — real leg stride & normal arm swing active!'
+          : 'Detected humanoid rig — real leg stride & arm swing active!'
+        : 'Applied steady character walk!';
     setStatus(charStatus, `Swapped to "${label}". ${animNote}`, 'ok');
   } catch (err) {
     setStatus(charStatus, `Character load failed: ${(err as Error).message}`, 'err');
@@ -450,7 +454,12 @@ btnRunLiveApi.addEventListener('click', async () => {
     });
     setStatus(apiStatus, 'Downloading generated 3D GLB into scene...');
     const role = liveApiRole.value;
-    const asset = await loadModelFromUrl(glbUrl, 'live-3d.glb', role === 'character' ? 1.35 : 1.0);
+    const asset = await loadModelFromUrl(
+      glbUrl,
+      'live-3d.glb',
+      role === 'character' ? 1.35 : 1.0,
+      role === 'character'
+    );
     if (role === 'character') {
       engine.applyCustomCharacter(asset, 'Custom AI 3D Character', true);
       setStatus(apiStatus, 'Live 3D character swapped onto the entire crew!', 'ok');

@@ -10,11 +10,17 @@ export interface LoadedAsset {
   animations: THREE.AnimationClip[];
   name: string;
   height: number;
+  autoSkinned?: boolean;
 }
 
 const gltfLoader = new GLTFLoader();
 const fbxLoader = new FBXLoader();
 const objLoader = new OBJLoader();
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 function prepareMesh(root: THREE.Object3D, targetHeight: number): { wrapper: THREE.Group; height: number } {
   const wrapper = new THREE.Group();
@@ -37,12 +43,10 @@ function prepareMesh(root: THREE.Object3D, targetHeight: number): { wrapper: THR
   const size = new THREE.Vector3();
   box.getSize(size);
 
-  // Use vertical height primarily for characters/props so tall/wide models stay well-proportioned
   const maxDim = Math.max(size.x, size.y, size.z, 0.001);
   const scale = targetHeight / maxDim;
   root.scale.multiplyScalar(scale);
 
-  // Recompute after scaling to place bottom cleanly at y = 0 and centered on X/Z
   root.updateMatrixWorld(true);
   const scaledBox = new THREE.Box3().setFromObject(root);
   const scaledCenter = new THREE.Vector3();
@@ -59,44 +63,415 @@ function prepareMesh(root: THREE.Object3D, targetHeight: number): { wrapper: THR
 }
 
 /**
- * Inspect cloned character model for standard humanoid bones (Mixamo / auto-rig / VRM / Rigify)
- * so rigged models without embedded walk clips STILL get adorable, natural limb movement!
+ * Automatically converts ANY unrigged static humanoid 3D character mesh (.glb/.fbx/.obj)
+ * into a smoothly weighted 7-bone SkinnedMesh so its ACTUAL legs walk and its ACTUAL arms swing!
+ */
+function autoSkinStaticHumanoid(wrapper: THREE.Group, height: number): boolean {
+  wrapper.updateMatrixWorld(true);
+  const wrapperInv = wrapper.matrixWorld.clone().invert();
+
+  const sourceMeshes: THREE.Mesh[] = [];
+  let hasExistingRig = false;
+  wrapper.traverse((c) => {
+    if ((c as THREE.Bone).isBone || (c as THREE.SkinnedMesh).isSkinnedMesh) {
+      hasExistingRig = true;
+    }
+    if ((c as THREE.Mesh).isMesh && !(c as THREE.SkinnedMesh).isSkinnedMesh) {
+      sourceMeshes.push(c as THREE.Mesh);
+    }
+  });
+  if (hasExistingRig || sourceMeshes.length === 0) return false;
+
+  // Sample all vertices in wrapper-local space to measure torso/arm/leg proportions accurately
+  const tmpV = new THREE.Vector3();
+  const waistAbsX: number[] = [];
+  let maxShoulderX = 0;
+  let totalVerts = 0;
+  let armYAcc = 0;
+  let armYCount = 0;
+  let armXAcc = 0;
+
+  for (const mesh of sourceMeshes) {
+    const posAttr = mesh.geometry?.getAttribute('position');
+    if (!posAttr) continue;
+    const toWrapper = new THREE.Matrix4().multiplyMatrices(wrapperInv, mesh.matrixWorld);
+    for (let i = 0; i < posAttr.count; i++) {
+      tmpV.fromBufferAttribute(posAttr, i).applyMatrix4(toWrapper);
+      totalVerts++;
+      const ny = tmpV.y / height;
+      const ax = Math.abs(tmpV.x);
+      if (ny >= 0.42 && ny <= 0.56) waistAbsX.push(ax);
+      if (ny >= 0.48 && ny <= 0.8) {
+        if (ax > maxShoulderX) maxShoulderX = ax;
+      }
+    }
+  }
+  if (totalVerts < 48 || maxShoulderX < height * 0.14) return false;
+
+  waistAbsX.sort((a, b) => a - b);
+  const waistP70 = waistAbsX.length > 0 ? waistAbsX[Math.floor(waistAbsX.length * 0.7)] : height * 0.18;
+  const waistHalfW = Math.max(height * 0.13, Math.min(height * 0.25, waistP70));
+  const hasWideArms = maxShoulderX > waistHalfW * 1.42;
+
+  const armStartX = hasWideArms ? waistHalfW * 0.94 : waistHalfW * 0.78;
+  const armFullX = hasWideArms ? waistHalfW * 1.24 : waistHalfW * 1.06;
+  const hipY = height * 0.43;
+  const spineY = height * 0.56;
+  const headY = height * 0.78;
+  const shoulderPivotY = height * 0.69;
+  const shoulderPivotX = Math.max(height * 0.14, Math.min(armStartX + height * 0.025, maxShoulderX * 0.62));
+
+  // Measure average arm tip position so we auto-detect T-pose vs A-pose vs arms-down!
+  for (const mesh of sourceMeshes) {
+    const posAttr = mesh.geometry?.getAttribute('position');
+    if (!posAttr) continue;
+    const toWrapper = new THREE.Matrix4().multiplyMatrices(wrapperInv, mesh.matrixWorld);
+    for (let i = 0; i < posAttr.count; i++) {
+      tmpV.fromBufferAttribute(posAttr, i).applyMatrix4(toWrapper);
+      const ny = tmpV.y / height;
+      const ax = Math.abs(tmpV.x);
+      if (ny >= 0.34 && ny <= 0.82 && ax >= armFullX) {
+        armYAcc += tmpV.y;
+        armXAcc += ax;
+        armYCount++;
+      }
+    }
+  }
+  const meanArmY = armYCount > 6 ? armYAcc / armYCount : height * 0.52;
+  const meanArmX = armYCount > 6 ? armXAcc / armYCount : shoulderPivotX + height * 0.08;
+
+  // Build 7-bone procedural humanoid skeleton (+ 2 arm end-effectors for pose angle measurement)
+  // Indices: 0=Hips, 1=Spine, 2=Head, 3=LeftUpLeg(+X), 4=RightUpLeg(-X), 5=LeftArm(+X), 6=RightArm(-X)
+  const bHips = new THREE.Bone();
+  bHips.name = 'Hips';
+  bHips.position.set(0, hipY, 0);
+
+  const bSpine = new THREE.Bone();
+  bSpine.name = 'Spine';
+  bSpine.position.set(0, spineY - hipY, 0);
+  bHips.add(bSpine);
+
+  const bHead = new THREE.Bone();
+  bHead.name = 'Head';
+  bHead.position.set(0, headY - spineY, 0);
+  bSpine.add(bHead);
+
+  const bLeftUpLeg = new THREE.Bone();
+  bLeftUpLeg.name = 'LeftUpLeg';
+  bLeftUpLeg.position.set(height * 0.11, -height * 0.02, 0);
+  bHips.add(bLeftUpLeg);
+
+  const bRightUpLeg = new THREE.Bone();
+  bRightUpLeg.name = 'RightUpLeg';
+  bRightUpLeg.position.set(-height * 0.11, -height * 0.02, 0);
+  bHips.add(bRightUpLeg);
+
+  const bLeftArm = new THREE.Bone();
+  bLeftArm.name = 'LeftArm';
+  bLeftArm.position.set(shoulderPivotX, shoulderPivotY - spineY, 0);
+  bSpine.add(bLeftArm);
+  const bLeftArmTip = new THREE.Bone();
+  bLeftArmTip.name = 'LeftArmEnd';
+  bLeftArmTip.position.set(Math.max(0.02, meanArmX - shoulderPivotX), meanArmY - shoulderPivotY, 0);
+  bLeftArm.add(bLeftArmTip);
+
+  const bRightArm = new THREE.Bone();
+  bRightArm.name = 'RightArm';
+  bRightArm.position.set(-shoulderPivotX, shoulderPivotY - spineY, 0);
+  bSpine.add(bRightArm);
+  const bRightArmTip = new THREE.Bone();
+  bRightArmTip.name = 'RightArmEnd';
+  bRightArmTip.position.set(-Math.max(0.02, meanArmX - shoulderPivotX), meanArmY - shoulderPivotY, 0);
+  bRightArm.add(bRightArmTip);
+
+  const bones = [bHips, bSpine, bHead, bLeftUpLeg, bRightUpLeg, bLeftArm, bRightArm];
+  const skeleton = new THREE.Skeleton(bones);
+
+  const skinnedMeshes: THREE.SkinnedMesh[] = [];
+  for (const src of sourceMeshes) {
+    if (!src.geometry || !src.geometry.getAttribute('position')) continue;
+    const geo = src.geometry.clone();
+    const toWrapper = new THREE.Matrix4().multiplyMatrices(wrapperInv, src.matrixWorld);
+    geo.applyMatrix4(toWrapper);
+
+    const pos = geo.getAttribute('position');
+    const count = pos.count;
+    const skinIndices = new Uint16Array(count * 4);
+    const skinWeights = new Float32Array(count * 4);
+
+    for (let i = 0; i < count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const ax = Math.abs(vx);
+
+      let wHips = 0;
+      let wSpine = 0;
+      let wHead = 0;
+      let wLeftLeg = 0;
+      let wRightLeg = 0;
+      let wLeftArm = 0;
+      let wRightArm = 0;
+
+      // 1. Leg region (below hipY)
+      const legFactor = 1 - smoothstep(hipY - height * 0.1, hipY + height * 0.03, vy);
+      if (legFactor > 0.001) {
+        const sideSplit = smoothstep(-height * 0.035, height * 0.035, vx); // 1 = +X (Left), 0 = -X (Right)
+        wLeftLeg = legFactor * sideSplit;
+        wRightLeg = legFactor * (1 - sideSplit);
+      }
+
+      const upperFactor = 1 - legFactor;
+      if (upperFactor > 0.001) {
+        // 2. Arm region (outside torso waist/chest width in arm height band)
+        const inArmY =
+          smoothstep(height * 0.3, height * 0.42, vy) *
+          (1 - smoothstep(height * 0.74, height * 0.84, vy));
+        const armLat = smoothstep(armStartX, armFullX, ax);
+        const armFactor = upperFactor * inArmY * armLat;
+        if (armFactor > 0.001) {
+          if (vx >= 0) wLeftArm = armFactor;
+          else wRightArm = armFactor;
+        }
+
+        const coreFactor = Math.max(0, upperFactor - armFactor);
+        // 3. Head vs Spine vs Hips
+        const headBlend = smoothstep(headY - height * 0.05, headY + height * 0.05, vy);
+        wHead = coreFactor * headBlend;
+        const torsoRem = coreFactor * (1 - headBlend);
+        const spineBlend = smoothstep(hipY, spineY + height * 0.04, vy);
+        wSpine = torsoRem * spineBlend;
+        wHips = torsoRem * (1 - spineBlend);
+      }
+
+      // Pack top 4 weights & normalize to 1.0
+      const rawPairs: Array<[number, number]> = [
+        [0, wHips],
+        [1, wSpine],
+        [2, wHead],
+        [3, wLeftLeg],
+        [4, wRightLeg],
+        [5, wLeftArm],
+        [6, wRightArm],
+      ];
+      const pairs = rawPairs
+        .filter((p) => p[1] > 0.0005)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4);
+
+      if (pairs.length === 0) pairs.push([0, 1]);
+      let sum = 0;
+      for (const [, w] of pairs) sum += w;
+      for (let k = 0; k < 4; k++) {
+        skinIndices[i * 4 + k] = k < pairs.length ? pairs[k][0] : 0;
+        skinWeights[i * 4 + k] = k < pairs.length ? pairs[k][1] / sum : 0;
+      }
+    }
+
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+    const mat = Array.isArray(src.material) ? src.material.map((mm) => mm.clone()) : src.material.clone();
+    const sm = new THREE.SkinnedMesh(geo, mat);
+    sm.castShadow = true;
+    sm.receiveShadow = true;
+    sm.frustumCulled = false;
+    skinnedMeshes.push(sm);
+  }
+
+  if (skinnedMeshes.length === 0) return false;
+
+  // Replace static children with the clean bound SkinnedMeshes + Skeleton root
+  while (wrapper.children.length > 0) {
+    wrapper.remove(wrapper.children[0]);
+  }
+  wrapper.add(bHips);
+  for (const sm of skinnedMeshes) {
+    wrapper.add(sm);
+  }
+  wrapper.updateMatrixWorld(true);
+  for (const sm of skinnedMeshes) {
+    sm.bind(skeleton);
+  }
+  wrapper.userData.autoSkinned = true;
+  return true;
+}
+
+/**
+ * Detect humanoid skeleton bones OR articulated named limb pivots on ANY character model,
+ * AND compute parent world rest quaternions + auto T-pose/A-pose arm drop angles
+ * so EVERY character walks with real forward/backward leg stride and natural arm swing!
  */
 export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null {
   const bones: THREE.Bone[] = [];
+  const namedNodes: THREE.Object3D[] = [];
   obj.traverse((c) => {
     if ((c as THREE.Bone).isBone) {
       bones.push(c as THREE.Bone);
+    } else if (c !== obj && c.name) {
+      namedNodes.push(c);
     }
   });
-  if (bones.length < 4) return null;
 
-  const find = (patterns: RegExp[]): THREE.Bone | undefined => {
+  const useBones = bones.length >= 4;
+  const pool: THREE.Object3D[] = useBones ? bones : namedNodes;
+  if (pool.length < 3) return null;
+
+  const find = (patterns: RegExp[], exclude?: THREE.Object3D): THREE.Object3D | undefined => {
     for (const pat of patterns) {
-      const hit = bones.find((b) => pat.test(b.name));
+      const hit = pool.find((n) => n !== exclude && pat.test(n.name));
       if (hit) return hit;
     }
     return undefined;
   };
 
   const hips = find([/hips/i, /pelvis/i, /^root$/i]);
-  const spine = find([/spine1/i, /spine/i, /chest/i, /torso/i]);
+  const spine = find([/spine2/i, /spine1/i, /spine/i, /chest/i, /torso/i]);
   const head = find([/^head$/i, /head/i]);
-  const leftUpLeg = find([/left.*upleg/i, /l_?thigh/i, /thigh[._-]?l/i, /upleg[._-]?l/i, /left.*hip/i]);
-  const rightUpLeg = find([/right.*upleg/i, /r_?thigh/i, /thigh[._-]?r/i, /upleg[._-]?r/i, /right.*hip/i]);
-  const leftLeg = find([/left.*leg$/i, /l_?shin/i, /l_?calf/i, /shin[._-]?l/i, /left.*knee/i]);
-  const rightLeg = find([/right.*leg$/i, /r_?shin/i, /r_?calf/i, /shin[._-]?r/i, /right.*knee/i]);
-  const leftArm = find([/left.*arm$/i, /l_?upperarm/i, /upperarm[._-]?l/i, /left.*upperarm/i, /arm[._-]?l$/i]);
-  const rightArm = find([/right.*arm$/i, /r_?upperarm/i, /upperarm[._-]?r/i, /right.*upperarm/i, /arm[._-]?r$/i]);
-  const leftForeArm = find([/left.*forearm/i, /l_?forearm/i, /lowerarm[._-]?l/i, /left.*elbow/i]);
-  const rightForeArm = find([/right.*forearm/i, /r_?forearm/i, /lowerarm[._-]?r/i, /right.*elbow/i]);
+
+  const leftUpLeg = find([
+    /left.*upleg/i,
+    /l_?thigh/i,
+    /thigh[._-]?l/i,
+    /upleg[._-]?l/i,
+    /left.*thigh/i,
+    /left.*hip/i,
+    /left.*legpivot/i,
+    /^left_?leg$/i,
+    /^leg[._-]?l$/i,
+  ]);
+  const rightUpLeg = find([
+    /right.*upleg/i,
+    /r_?thigh/i,
+    /thigh[._-]?r/i,
+    /upleg[._-]?r/i,
+    /right.*thigh/i,
+    /right.*hip/i,
+    /right.*legpivot/i,
+    /^right_?leg$/i,
+    /^leg[._-]?r$/i,
+  ]);
+
+  const leftLeg = find(
+    [/left.*(?:shin|calf|lowerleg|knee|leg$)/i, /l_?(?:shin|calf|lowerleg)/i, /(?:shin|calf|lowerleg)[._-]?l/i],
+    leftUpLeg
+  );
+  const rightLeg = find(
+    [/right.*(?:shin|calf|lowerleg|knee|leg$)/i, /r_?(?:shin|calf|lowerleg)/i, /(?:shin|calf|lowerleg)[._-]?r/i],
+    rightUpLeg
+  );
+
+  const leftArm = find([
+    /left.*upperarm/i,
+    /l_?upperarm/i,
+    /upperarm[._-]?l/i,
+    /left.*armpivot/i,
+    /left.*arm$/i,
+    /^l_?arm$/i,
+    /arm[._-]?l$/i,
+  ]);
+  const rightArm = find([
+    /right.*upperarm/i,
+    /r_?upperarm/i,
+    /upperarm[._-]?r/i,
+    /right.*armpivot/i,
+    /right.*arm$/i,
+    /^r_?arm$/i,
+    /arm[._-]?r$/i,
+  ]);
+
+  const leftForeArm = find(
+    [/left.*forearm/i, /left.*lowerarm/i, /l_?forearm/i, /lowerarm[._-]?l/i, /left.*elbow/i],
+    leftArm
+  );
+  const rightForeArm = find(
+    [/right.*forearm/i, /right.*lowerarm/i, /r_?forearm/i, /lowerarm[._-]?r/i, /right.*elbow/i],
+    rightArm
+  );
 
   if (!leftUpLeg && !rightUpLeg && !leftArm && !rightArm) return null;
 
-  const restQuats = new Map<THREE.Bone, THREE.Quaternion>();
-  for (const b of [hips, spine, head, leftUpLeg, rightUpLeg, leftLeg, rightLeg, leftArm, rightArm, leftForeArm, rightForeArm]) {
-    if (b) restQuats.set(b, b.quaternion.clone());
+  // Snapshot transforms in obj's local rest frame (temporarily zeroing obj rotation/pos if needed)
+  obj.updateMatrixWorld(true);
+  const objWorldQuat = new THREE.Quaternion();
+  obj.getWorldQuaternion(objWorldQuat);
+  const objInvWorldQuat = objWorldQuat.clone().invert();
+  const objInvWorldMat = obj.matrixWorld.clone().invert();
+
+  const restQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+  const parentWorldQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+  const parentInvWorldQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+
+  const allParts = [
+    hips,
+    spine,
+    head,
+    leftUpLeg,
+    rightUpLeg,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    leftForeArm,
+    rightForeArm,
+  ];
+
+  for (const part of allParts) {
+    if (!part) continue;
+    restQuats.set(part, part.quaternion.clone());
+    const pWorld = new THREE.Quaternion();
+    if (part.parent) {
+      part.parent.getWorldQuaternion(pWorld);
+      pWorld.premultiply(objInvWorldQuat);
+    }
+    parentWorldQuats.set(part, pWorld);
+    parentInvWorldQuats.set(part, pWorld.clone().invert());
   }
+
+  // Auto-detect T-pose / A-pose downward arm drop angle from actual geometry/child vectors!
+  const measureArmDropZ = (
+    arm: THREE.Object3D | undefined,
+    foreArm: THREE.Object3D | undefined,
+    fallbackSign: number
+  ): number => {
+    if (!arm) return 0;
+    const armPos = new THREE.Vector3();
+    arm.getWorldPosition(armPos).applyMatrix4(objInvWorldMat);
+
+    const tipPos = new THREE.Vector3();
+    let hasTip = false;
+    if (foreArm) {
+      foreArm.getWorldPosition(tipPos).applyMatrix4(objInvWorldMat);
+      hasTip = true;
+    } else if (arm.children.length > 0) {
+      // Find child furthest from shoulder (e.g. LeftArmEnd bone or sleeve/hand mesh)
+      let bestDist = 0;
+      const cand = new THREE.Vector3();
+      for (const ch of arm.children) {
+        ch.getWorldPosition(cand).applyMatrix4(objInvWorldMat);
+        const d = cand.distanceTo(armPos);
+        if (d > bestDist) {
+          bestDist = d;
+          tipPos.copy(cand);
+          hasTip = true;
+        }
+      }
+    }
+    if (!hasTip) return 0;
+
+    const dir = tipPos.sub(armPos);
+    if (dir.lengthSq() < 1e-5) return 0;
+    const horiz = Math.abs(dir.x);
+    const down = -dir.y;
+    const angleFromDown = Math.atan2(horiz, down); // 0 = hanging straight down, pi/2 = T-pose!
+    if (angleFromDown <= 0.34) return 0; // Already hanging naturally at sides!
+
+    const dropAmount = Math.max(0, Math.min(1.42, angleFromDown - 0.18));
+    const sideSign = Math.abs(armPos.x) > 0.01 ? Math.sign(armPos.x) : fallbackSign;
+    return -sideSign * dropAmount;
+  };
+
+  const leftArmDropZ = measureArmDropZ(leftArm, leftForeArm, 1);
+  const rightArmDropZ = measureArmDropZ(rightArm, rightForeArm, -1);
 
   return {
     hips,
@@ -111,7 +486,12 @@ export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null
     leftForeArm,
     rightForeArm,
     restQuats,
+    parentWorldQuats,
+    parentInvWorldQuats,
+    leftArmDropZ,
+    rightArmDropZ,
     restHipsY: hips ? hips.position.y : 0,
+    source: obj.userData?.autoSkinned ? 'autoskin' : useBones ? 'skeleton' : 'pivots',
   };
 }
 
@@ -133,52 +513,69 @@ export function selectCharacterClips(clips: THREE.AnimationClip[]): {
 export async function loadModelFromUrl(
   url: string,
   filenameHint: string,
-  targetHeight = 1.2
+  targetHeight = 1.2,
+  autoRigCharacter = false
 ): Promise<LoadedAsset> {
   const ext = filenameHint.split('.').pop()?.toLowerCase() ?? 'glb';
 
+  let wrapper: THREE.Group;
+  let height: number;
+  let animations: THREE.AnimationClip[] = [];
+
   if (ext === 'fbx') {
     const obj = await fbxLoader.loadAsync(url);
-    const anims = obj.animations ? [...obj.animations] : [];
-    const { wrapper, height } = prepareMesh(obj, targetHeight);
-    return { scene: wrapper, animations: anims, name: filenameHint, height };
-  }
-  if (ext === 'obj') {
+    animations = obj.animations ? [...obj.animations] : [];
+    const prep = prepareMesh(obj, targetHeight);
+    wrapper = prep.wrapper;
+    height = prep.height;
+  } else if (ext === 'obj') {
     const obj = await objLoader.loadAsync(url);
     obj.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const m = child as THREE.Mesh;
         if (!m.material) {
-          m.material = new THREE.MeshStandardMaterial({ color: 0xe8b94d, roughness: 0.45 });
+          m.material = new THREE.MeshStandardMaterial({ color: 0xd9a848, roughness: 0.55 });
         }
       }
     });
-    const { wrapper, height } = prepareMesh(obj, targetHeight);
-    return { scene: wrapper, animations: [], name: filenameHint, height };
+    const prep = prepareMesh(obj, targetHeight);
+    wrapper = prep.wrapper;
+    height = prep.height;
+  } else {
+    const gltf = await gltfLoader.loadAsync(url);
+    animations = gltf.animations ? [...gltf.animations] : [];
+    const prep = prepareMesh(gltf.scene, targetHeight);
+    wrapper = prep.wrapper;
+    height = prep.height;
   }
 
-  // Default: GLB / GLTF
-  const gltf = await gltfLoader.loadAsync(url);
-  const { wrapper, height } = prepareMesh(gltf.scene, targetHeight);
-  return {
-    scene: wrapper,
-    animations: gltf.animations ? [...gltf.animations] : [],
-    name: filenameHint,
-    height,
-  };
+  let autoSkinned = false;
+  if (autoRigCharacter && animations.length === 0 && !detectHumanoidRig(wrapper)) {
+    autoSkinned = autoSkinStaticHumanoid(wrapper, height);
+  }
+
+  return { scene: wrapper, animations, name: filenameHint, height, autoSkinned };
 }
 
-export async function loadModelFromFile(file: File, targetHeight = 1.2): Promise<LoadedAsset> {
+export async function loadModelFromFile(
+  file: File,
+  targetHeight = 1.2,
+  autoRigCharacter = false
+): Promise<LoadedAsset> {
   const blobUrl = URL.createObjectURL(file);
   try {
-    return await loadModelFromUrl(blobUrl, file.name, targetHeight);
+    return await loadModelFromUrl(blobUrl, file.name, targetHeight, autoRigCharacter);
   } finally {
     URL.revokeObjectURL(blobUrl);
   }
 }
 
 export function cloneLoadedAsset(asset: LoadedAsset): THREE.Object3D {
-  return SkeletonUtils.clone(asset.scene);
+  const cloned = SkeletonUtils.clone(asset.scene);
+  if (asset.autoSkinned) {
+    cloned.userData.autoSkinned = true;
+  }
+  return cloned;
 }
 
 /**

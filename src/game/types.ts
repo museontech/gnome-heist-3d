@@ -67,19 +67,26 @@ export interface SolidCylinder {
 }
 
 export interface ProceduralBoneRig {
-  hips?: THREE.Bone;
-  spine?: THREE.Bone;
-  head?: THREE.Bone;
-  leftUpLeg?: THREE.Bone;
-  rightUpLeg?: THREE.Bone;
-  leftLeg?: THREE.Bone;
-  rightLeg?: THREE.Bone;
-  leftArm?: THREE.Bone;
-  rightArm?: THREE.Bone;
-  leftForeArm?: THREE.Bone;
-  rightForeArm?: THREE.Bone;
-  restQuats: Map<THREE.Bone, THREE.Quaternion>;
+  hips?: THREE.Object3D;
+  spine?: THREE.Object3D;
+  head?: THREE.Object3D;
+  leftUpLeg?: THREE.Object3D;
+  rightUpLeg?: THREE.Object3D;
+  leftLeg?: THREE.Object3D;
+  rightLeg?: THREE.Object3D;
+  leftArm?: THREE.Object3D;
+  rightArm?: THREE.Object3D;
+  leftForeArm?: THREE.Object3D;
+  rightForeArm?: THREE.Object3D;
+  restQuats: Map<THREE.Object3D, THREE.Quaternion>;
+  /** Parent world rotation at rest (in modelInner space) for exact axis-independent limb animation */
+  parentWorldQuats: Map<THREE.Object3D, THREE.Quaternion>;
+  parentInvWorldQuats: Map<THREE.Object3D, THREE.Quaternion>;
+  /** Auto-detected arm droop angle around +Z (0 if arms hang down, ±rad if T-pose/A-pose) */
+  leftArmDropZ: number;
+  rightArmDropZ: number;
   restHipsY: number;
+  source: 'skeleton' | 'pivots' | 'autoskin';
 }
 
 export interface HeistMissionStep {

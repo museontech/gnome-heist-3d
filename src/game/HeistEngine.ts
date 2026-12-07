@@ -67,8 +67,12 @@ const CREW_NAMES = ['Pip', 'Bramble', 'Crumb', 'Nugget', 'Sprout', 'Gizmo', 'Moc
 const CREW_HATS = [0x3b6fa6, 0x2f8a80, 0x7a4ea3, 0xc76d22, 0xb83363, 0x628c2b, 0xc49526];
 const CREW_TUNICS = [0x243b57, 0x2c5742, 0x4f2978, 0x7d5336, 0x61287d, 0x35573c, 0x3b3f57];
 
-const _tmpEuler = new THREE.Euler();
 const _tmpQuat = new THREE.Quaternion();
+const _tmpQuat2 = new THREE.Quaternion();
+const _tmpQuatLocal = new THREE.Quaternion();
+const _axisX = new THREE.Vector3(1, 0, 0);
+const _axisY = new THREE.Vector3(0, 1, 0);
+const _axisZ = new THREE.Vector3(0, 0, 1);
 
 function getSmackMeta(id: SmackToolType): SmackToolMeta {
   return SMACK_TOOLS.find((t) => t.id === id) ?? SMACK_TOOLS[0];
@@ -1090,10 +1094,10 @@ export class HeistEngine {
 
     const modeTag =
       animMode === 'clip'
-        ? 'RIG CLIPS ACTIVE'
+        ? 'RIG WALK CLIPS'
         : animMode === 'bones'
-        ? 'AUTO LIMB WALK'
-        : 'ELASTIC CHIBI WALK';
+        ? 'REAL LEG & ARM WALK'
+        : 'STEADY WALK';
     this.setAlert(
       applyToCrew
         ? `CREW SWAPPED TO 3D CHARACTER: ${label.toUpperCase()} (${modeTag})!`
@@ -2777,160 +2781,178 @@ export class HeistEngine {
   }
 
   /**
-   * Cute, Natural Multi-Tier Character Animation!
-   * Tier 1: Rigged external models with embedded Walk/Idle clips (smooth weight blending, zero double-wobble!)
-   * Tier 2: Rigged external models WITHOUT clips (procedural humanoid leg/arm/knee swing + T-pose arm relax!)
-   * Tier 3: Static external 3D characters & built-in gnomes (Pixar/Fall-Guys elastic chibi hop-waddle +
-   *         volume-preserving squash-and-stretch + hip yaw sway + forward speed lean + idle breathing!)
+   * Natural Leg-Stride & Arm-Swing Character Animation (Zero Roly-Poly Wobble!)
+   * Tier 1: Rigged external models with embedded Walk/Idle clips (smooth weight crossfade, zero wobble)
+   * Tier 2: Humanoid skeletons, articulated limb pivots, AND auto-skinned static external models
+   *         (real alternating leg stride, natural knee bend, opposite arm swing, auto T-pose arm drop)
+   * Tier 3: Built-in Garden Gnomes (real hip-pivoted trouser legs + opposite arm swing + subtle bob)
    */
   private animateGnomeVisual(g: GnomeAgent, dt: number) {
     if (g.carriedByPlayer || g.launchedMissileTimer > 0) return;
 
     const horizSpeed = Math.hypot(g.vel.x, g.vel.z);
     const carrying = Boolean(g.carryingLootId || g.carryingGnomeId || g.coopMegaLootId);
-    const speedRatio = Math.min(1, horizSpeed / 5.5);
+    const speedRatio = Math.min(1, horizSpeed / 5.2);
     const targetStride = g.grounded && g.bonkTimer <= 0 && g.pancakeTimer <= 0 ? speedRatio : 0;
 
-    // Smooth ease-in/out for natural acceleration & braking
-    g.strideBlend += (targetStride - g.strideBlend) * Math.min(1, dt * 11);
-    g.landingSquish *= Math.max(0, 1 - dt * 10);
+    // Smooth ease-in/out for crisp start & stop
+    g.strideBlend += (targetStride - g.strideBlend) * Math.min(1, dt * 12);
+    g.landingSquish *= Math.max(0, 1 - dt * 11);
 
     if (g.strideBlend > 0.02) {
-      const freq = carrying ? 8.2 : 10.6;
+      const freq = carrying ? 8.0 : 10.2;
       g.waddlePhase += dt * (freq * (0.45 + 0.55 * g.strideBlend));
     }
 
     // Dizzy bonk tumble
     if (g.bonkTimer > 0) {
-      g.visual.rotation.set(0.18, 0, Math.sin(this.time * 22) * 0.42);
-      g.visual.position.y = 0.06;
+      g.visual.rotation.set(0.16, 0, Math.sin(this.time * 20) * 0.35);
+      g.visual.position.y = 0.05;
       g.visual.scale.set(1, 1, 1);
       if (g.mixer) g.mixer.update(dt * 0.4);
       return;
     }
 
     const b = g.strideBlend;
-    const breath = Math.sin(this.time * 2.7 + g.idleSeed) * 0.024 * (1 - b * 0.7);
+    const breath = Math.sin(this.time * 2.5 + g.idleSeed) * 0.014 * (1 - b * 0.8);
+    const sy = Math.max(0.84, Math.min(1.16, 1 + g.landingSquish * 0.55 + breath));
+    const sxz = 1 / Math.sqrt(sy);
 
-    // ===== TIER 1: Embedded Rig Animation Clips =====
+    // ===== TIER 1: Embedded Rig Walk / Idle Clips =====
     if (g.hasRigAnims && g.mixer && g.walkAction) {
       if (g.idleAction) {
         g.walkAction.setEffectiveWeight(b);
         g.idleAction.setEffectiveWeight(1 - b);
-        g.walkAction.timeScale = 0.7 + speedRatio * 0.75;
+        g.walkAction.timeScale = 0.72 + speedRatio * 0.72;
         g.mixer.update(dt);
       } else {
         g.walkAction.timeScale = b > 0.06 ? 0.55 + speedRatio * 0.85 : 0.05;
         g.mixer.update(dt);
       }
-      // Subtle squash/stretch on landing + tiny organic forward lean (NO robotic double-wobble!)
-      const sy = Math.max(0.76, Math.min(1.24, 1 + g.landingSquish + breath));
-      const sxz = 1 / Math.sqrt(sy);
       g.visual.scale.set(sxz, sy, sxz);
       g.visual.position.y = 0;
-      g.visual.rotation.set(b * 0.06, 0, Math.sin(g.waddlePhase) * 0.022 * b);
+      g.visual.rotation.set(b * 0.04, 0, 0);
       return;
     }
 
-    // ===== TIER 2: Procedural Humanoid Bone Animation (Auto-Rigged GLB/FBX w/o clips) =====
+    // ===== TIER 2: Real Humanoid Leg Stride & Normal Arm Swing =====
+    // Covers: Skeleton rigs (Mixamo/FBX/GLB), Articulated Pivots (Alien Burglar), AND Auto-Skinned static models!
     if (g.proceduralRig) {
       const rig = g.proceduralRig;
-      const swing = Math.sin(g.waddlePhase) * b;
-      const cosSwing = Math.cos(g.waddlePhase) * b;
-      const applyBone = (bone: THREE.Bone | undefined, rx: number, ry: number, rz: number) => {
-        if (!bone) return;
-        const rest = rig.restQuats.get(bone);
-        if (!rest) return;
-        _tmpEuler.set(rx, ry, rz, 'XYZ');
-        _tmpQuat.setFromEuler(_tmpEuler);
-        bone.quaternion.copy(rest).multiply(_tmpQuat);
+      const dir = g.facingFlipY === 0 ? 1 : -1;
+      const rawSin = Math.sin(g.waddlePhase);
+      const rawCos = Math.cos(g.waddlePhase);
+      const s = rawSin * b * dir;
+
+      const applyWorldQuat = (part: THREE.Object3D | undefined, qDeltaWorld: THREE.Quaternion) => {
+        if (!part) return;
+        const rest = rig.restQuats.get(part);
+        const pWorld = rig.parentWorldQuats.get(part);
+        const pInv = rig.parentInvWorldQuats.get(part);
+        if (!rest || !pWorld || !pInv) return;
+        _tmpQuatLocal.copy(pInv).multiply(qDeltaWorld).multiply(pWorld);
+        part.quaternion.copy(_tmpQuatLocal).multiply(rest);
       };
 
-      // Legs & natural knee bend
-      applyBone(rig.leftUpLeg, swing * 0.58, 0, 0);
-      applyBone(rig.rightUpLeg, -swing * 0.58, 0, 0);
-      applyBone(rig.leftLeg, Math.max(0, -cosSwing) * 0.52, 0, 0);
-      applyBone(rig.rightLeg, Math.max(0, cosSwing) * 0.52, 0, 0);
+      // 1. Alternating Leg Stride (negative X = stride forward, positive X = push back)
+      const legAmp = carrying ? 0.52 : 0.66;
+      applyWorldQuat(rig.leftUpLeg, _tmpQuat.setFromAxisAngle(_axisX, -s * legAmp));
+      applyWorldQuat(rig.rightUpLeg, _tmpQuat.setFromAxisAngle(_axisX, s * legAmp));
 
-      // Relax T-pose arms down cleanly, or lift overhead when carrying!
+      // 2. Natural Knee Bend during forward swing clearance
+      const kneeL = Math.max(0, rawCos) * 0.65 * b * dir;
+      const kneeR = Math.max(0, -rawCos) * 0.65 * b * dir;
+      applyWorldQuat(rig.leftLeg, _tmpQuat.setFromAxisAngle(_axisX, kneeL));
+      applyWorldQuat(rig.rightLeg, _tmpQuat.setFromAxisAngle(_axisX, kneeR));
+
+      // 3. Natural Opposite Arm Swing (left leg forward -> right arm forward, left arm back!)
       if (carrying) {
-        applyBone(rig.leftArm, -2.2, 0, 0.25);
-        applyBone(rig.rightArm, -2.2, 0, -0.25);
-        applyBone(rig.leftForeArm, -0.35, 0, 0);
-        applyBone(rig.rightForeArm, -0.35, 0, 0);
+        _tmpQuat.setFromAxisAngle(_axisX, -2.62 * dir);
+        _tmpQuat2.setFromAxisAngle(_axisZ, rig.leftArmDropZ);
+        applyWorldQuat(rig.leftArm, _tmpQuat.multiply(_tmpQuat2));
+
+        _tmpQuat.setFromAxisAngle(_axisX, -2.62 * dir);
+        _tmpQuat2.setFromAxisAngle(_axisZ, rig.rightArmDropZ);
+        applyWorldQuat(rig.rightArm, _tmpQuat.multiply(_tmpQuat2));
+
+        applyWorldQuat(rig.leftForeArm, _tmpQuat.setFromAxisAngle(_axisX, -0.3 * dir));
+        applyWorldQuat(rig.rightForeArm, _tmpQuat.setFromAxisAngle(_axisX, -0.3 * dir));
       } else {
-        applyBone(rig.leftArm, -swing * 0.45, 0, 1.08);
-        applyBone(rig.rightArm, swing * 0.45, 0, -1.08);
-        applyBone(rig.leftForeArm, -0.25 - Math.max(0, -swing) * 0.2, 0, 0);
-        applyBone(rig.rightForeArm, -0.25 - Math.max(0, swing) * 0.2, 0, 0);
-      }
-      applyBone(rig.spine, b * 0.08 + breath * 1.2, cosSwing * 0.08, swing * 0.04);
-      applyBone(rig.head, -b * 0.04, -cosSwing * 0.06, -swing * 0.03);
-      if (rig.hips) {
-        rig.hips.position.y = rig.restHipsY + Math.abs(Math.sin(g.waddlePhase)) * 0.04 * b;
+        const armAmp = 0.58;
+        _tmpQuat.setFromAxisAngle(_axisX, s * armAmp);
+        _tmpQuat2.setFromAxisAngle(_axisZ, rig.leftArmDropZ);
+        applyWorldQuat(rig.leftArm, _tmpQuat.multiply(_tmpQuat2));
+
+        _tmpQuat.setFromAxisAngle(_axisX, -s * armAmp);
+        _tmpQuat2.setFromAxisAngle(_axisZ, rig.rightArmDropZ);
+        applyWorldQuat(rig.rightArm, _tmpQuat.multiply(_tmpQuat2));
+
+        // Gentle natural forearm curl on forward arm swing
+        applyWorldQuat(rig.leftForeArm, _tmpQuat.setFromAxisAngle(_axisX, (-0.18 - Math.max(0, -rawSin) * 0.28 * b) * dir));
+        applyWorldQuat(rig.rightForeArm, _tmpQuat.setFromAxisAngle(_axisX, (-0.18 - Math.max(0, rawSin) * 0.28 * b) * dir));
       }
 
-      const sy = Math.max(0.76, Math.min(1.24, 1 + g.landingSquish + breath));
-      const sxz = 1 / Math.sqrt(sy);
+      // 4. Subtle Natural Torso Counter-Twist + Steady Level Head (NO side-to-side wobbling!)
+      _tmpQuat.setFromAxisAngle(_axisY, rawSin * 0.065 * b);
+      _tmpQuat2.setFromAxisAngle(_axisX, (carrying ? -0.04 : 0.05) * b * dir);
+      applyWorldQuat(rig.spine, _tmpQuat.multiply(_tmpQuat2));
+      applyWorldQuat(rig.head, _tmpQuat.setFromAxisAngle(_axisY, -rawSin * 0.055 * b));
+
+      if (rig.hips) {
+        rig.hips.position.y = rig.restHipsY + Math.abs(rawSin) * 0.025 * b;
+      }
+
+      // Keep whole character steady & grounded (tiny natural step bob, ZERO roly-poly roll!)
       g.visual.scale.set(sxz, sy, sxz);
-      g.visual.position.y = Math.pow(Math.abs(Math.sin(g.waddlePhase)), 0.85) * 0.055 * b;
-      g.visual.rotation.set(b * 0.05, cosSwing * 0.06, swing * 0.045);
+      g.visual.position.y = Math.abs(rawSin) * 0.028 * b;
+      const rotLerp = Math.min(1, dt * 14);
+      g.visual.rotation.x += ((carrying ? -0.02 : 0.04) * b - g.visual.rotation.x) * rotLerp;
+      g.visual.rotation.y += (0 - g.visual.rotation.y) * rotLerp;
+      g.visual.rotation.z += (0 - g.visual.rotation.z) * rotLerp;
       return;
     }
 
-    // ===== TIER 3: Adorable Elastic Chibi Hop-Waddle (Static 3D Models + Built-in Gnomes) =====
-    // Soft bouncy step curve (linger slightly at apex, gentle cushion at footstep)
+    // ===== TIER 3: Built-in Garden Gnomes (Real Hip-Pivoted Leg Stride + Opposite Arm Swing!) =====
     const rawSine = Math.sin(g.waddlePhase);
-    const hop = Math.pow(Math.abs(rawSine), 0.74);
+    const stepBob = Math.abs(rawSine) * 0.036 * b;
 
-    // Gentle vertical hop
-    const hopHeight = (g.isCustomModel ? 0.145 : 0.11) * (carrying ? 0.82 : 1.0);
-    g.visual.position.y = hop * hopHeight * b;
+    g.visual.position.y = stepBob;
+    g.visual.scale.set(sxz, sy, sxz);
 
-    // Volume-preserving squash & stretch + landing squish + soft idle breathing!
-    const walkStretch = (hop - 0.38) * (g.isCustomModel ? 0.13 : 0.095) * b;
-    const airStretch = !g.grounded ? Math.max(-0.12, Math.min(0.16, g.vel.y * 0.016)) : 0;
-    const scaleY = Math.max(0.76, Math.min(1.24, 1 + walkStretch + g.landingSquish + airStretch + breath));
-    const scaleXZ = 1 / Math.sqrt(scaleY);
-    g.visual.scale.set(scaleXZ, scaleY, scaleXZ);
-
-    // Cute gentle side roll + playful hip yaw twist + subtle speed lean (NO harsh metronome!)
-    const targetRoll = rawSine * (carrying ? 0.105 : 0.078) * b;
-    const targetYawTwist = Math.cos(g.waddlePhase) * (g.isCustomModel ? 0.115 : 0.085) * b;
-    const targetLeanX = carrying ? -0.045 * b : 0.085 * b;
+    // Steady upright body with tiny natural forward lean & virtually ZERO wobble!
+    const targetLeanX = carrying ? -0.025 * b : 0.055 * b;
+    const targetYaw = rawSine * 0.045 * b;
+    const targetRoll = rawSine * 0.024 * b;
     const rotLerp = Math.min(1, dt * 14);
     g.visual.rotation.x += (targetLeanX - g.visual.rotation.x) * rotLerp;
-    g.visual.rotation.y += (targetYawTwist - g.visual.rotation.y) * rotLerp;
+    g.visual.rotation.y += (targetYaw - g.visual.rotation.y) * rotLerp;
     g.visual.rotation.z += (targetRoll - g.visual.rotation.z) * rotLerp;
 
-    // Articulated Built-in Gnome Arms, Tiny Stepping Boots & Bobbing Pom-Pom Hat!
     const ud = g.modelInner.userData as {
       leftArmPivot?: THREE.Group;
       rightArmPivot?: THREE.Group;
-      leftFoot?: THREE.Group;
-      rightFoot?: THREE.Group;
+      leftLegPivot?: THREE.Group;
+      rightLegPivot?: THREE.Group;
       hatPivot?: THREE.Group;
     };
-    if (ud.leftArmPivot && ud.rightArmPivot) {
-      const swingArm = rawSine * 0.65 * b;
-      const targetL = carrying ? -2.75 : swingArm;
-      const targetR = carrying ? -2.75 : -swingArm;
-      ud.leftArmPivot.rotation.x += (targetL - ud.leftArmPivot.rotation.x) * Math.min(1, dt * 14);
-      ud.rightArmPivot.rotation.x += (targetR - ud.rightArmPivot.rotation.x) * Math.min(1, dt * 14);
+    const limbLerp = Math.min(1, dt * 16);
+    // Real alternating leg stride!
+    if (ud.leftLegPivot && ud.rightLegPivot) {
+      const legAngle = rawSine * (carrying ? 0.56 : 0.72) * b;
+      ud.leftLegPivot.rotation.x += (-legAngle - ud.leftLegPivot.rotation.x) * limbLerp;
+      ud.rightLegPivot.rotation.x += (legAngle - ud.rightLegPivot.rotation.x) * limbLerp;
     }
-    if (ud.leftFoot && ud.rightFoot) {
-      const stepL = Math.max(0, rawSine) * b;
-      const stepR = Math.max(0, -rawSine) * b;
-      ud.leftFoot.position.z = 0.02 + rawSine * 0.11 * b;
-      ud.leftFoot.position.y = 0.08 + stepL * 0.075;
-      ud.leftFoot.rotation.x = -stepL * 0.35;
-      ud.rightFoot.position.z = 0.02 - rawSine * 0.11 * b;
-      ud.rightFoot.position.y = 0.08 + stepR * 0.075;
-      ud.rightFoot.rotation.x = -stepR * 0.35;
+    // Natural opposite arm swing (left leg forward -> right arm forward, left arm back!)
+    if (ud.leftArmPivot && ud.rightArmPivot) {
+      const armAngle = rawSine * 0.68 * b;
+      const targetL = carrying ? -2.72 : armAngle;
+      const targetR = carrying ? -2.72 : -armAngle;
+      ud.leftArmPivot.rotation.x += (targetL - ud.leftArmPivot.rotation.x) * limbLerp;
+      ud.rightArmPivot.rotation.x += (targetR - ud.rightArmPivot.rotation.x) * limbLerp;
     }
     if (ud.hatPivot) {
-      ud.hatPivot.rotation.z = Math.sin(g.waddlePhase - 0.5) * 0.14 * b + Math.sin(this.time * 2.7 + g.idleSeed) * 0.02;
-      ud.hatPivot.rotation.x = -0.06 * b;
+      ud.hatPivot.rotation.z = Math.sin(g.waddlePhase - 0.5) * 0.07 * b;
+      ud.hatPivot.rotation.x = -0.05 * b;
     }
   }
 

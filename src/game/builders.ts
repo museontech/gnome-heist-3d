@@ -324,79 +324,84 @@ function createWindowSkyTexture(): THREE.CanvasTexture {
 export function buildGnomeMesh(hatColor = 0xe63946, tunicColor = 0x2a6f97): THREE.Group {
   const g = new THREE.Group();
 
-  // Articulated Boot Pivots for cute stepping!
-  const leftFoot = new THREE.Group();
-  leftFoot.position.set(-0.13, 0.08, 0.02);
-  const bootGeo = new THREE.CapsuleGeometry(0.085, 0.1, 6, 10);
-  const bootMat = m(0x3a2417, 0.6);
-  const soleMat = m(0x1f140d, 0.8);
-  const lfMain = new THREE.Mesh(bootGeo, bootMat);
-  lfMain.rotation.x = Math.PI / 2;
-  const lfSole = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.26), soleMat);
-  lfSole.position.y = -0.06;
-  const lfCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.07, 10), m(0x5c3c24, 0.65));
-  lfCuff.position.set(0, 0.06, -0.03);
-  leftFoot.add(lfMain, lfSole, lfCuff);
-
-  const rightFoot = leftFoot.clone();
-  rightFoot.position.x = 0.13;
-  g.add(leftFoot, rightFoot);
+  // Articulated Hip-Pivoted Trouser Legs + Leather Boots (real striding legs!)
+  const makeLeg = (sx: number) => {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(sx, 0.28, 0);
+    const pant = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.078, 0.16, 12), m(0x283244, 0.72));
+    pant.position.y = -0.08;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.088, 0.06, 12), m(0x5c3c24, 0.65));
+    cuff.position.y = -0.17;
+    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.11, 6, 10), m(0x3a2417, 0.6));
+    boot.rotation.x = Math.PI / 2;
+    boot.position.set(0, -0.22, 0.045);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.036, 0.25), m(0x1f140d, 0.82));
+    sole.position.set(0, -0.265, 0.045);
+    legPivot.add(pant, cuff, boot, sole);
+    return legPivot;
+  };
+  const leftLegPivot = makeLeg(-0.125);
+  const rightLegPivot = makeLeg(0.125);
+  g.add(leftLegPivot, rightLegPivot);
 
   // Chubby Tunic Body + Collar + Hem Trim
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.29, 0.44, 18), m(tunicColor, 0.6));
-  body.position.y = 0.35;
-  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.028, 8, 18), m(0xf8f9fa, 0.75));
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.28, 0.4, 18), m(tunicColor, 0.64));
+  body.position.y = 0.44;
+  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.276, 0.026, 8, 18), m(0xe6dfd3, 0.78));
   hem.rotation.x = Math.PI / 2;
-  hem.position.y = 0.14;
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.035, 8, 16), m(0xf1f5f9, 0.7));
+  hem.position.y = 0.25;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.034, 8, 16), m(0xe6dfd3, 0.75));
   collar.rotation.x = Math.PI / 2;
-  collar.position.y = 0.56;
+  collar.position.y = 0.64;
   g.add(body, hem, collar);
 
   // Leather Belt + Shiny Brass Buckle
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.268, 0.278, 0.085, 18), m(0x231f20, 0.45));
-  belt.position.y = 0.29;
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.095, 0.06), m(0xffcb3d, 0.2, 0.85));
-  buckle.position.set(0, 0.29, 0.265);
-  const buckleHole = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.05, 0.068), m(0x231f20, 0.5));
-  buckleHole.position.set(0, 0.29, 0.268);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.258, 0.27, 0.08, 18), m(0x231f20, 0.48));
+  belt.position.y = 0.37;
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.06), m(0xdca832, 0.25, 0.8));
+  buckle.position.set(0, 0.37, 0.255);
+  const buckleHole = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.048, 0.068), m(0x231f20, 0.5));
+  buckleHole.position.set(0, 0.37, 0.258);
   g.add(belt, buckle, buckleHole);
 
   // Cute Little Brown Burglar Loot Satchel on Back
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.16), m(0x7c4d2b, 0.7));
-  pack.position.set(0, 0.38, -0.25);
-  const packFlap = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.09, 0.175), m(0x5e381d, 0.65));
-  packFlap.position.set(0, 0.47, -0.25);
-  const packClasp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), m(0xffd166, 0.25, 0.8));
-  packClasp.position.set(0, 0.43, -0.34);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.16), m(0x7c4d2b, 0.72));
+  pack.position.set(0, 0.46, -0.25);
+  const packFlap = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.09, 0.175), m(0x5e381d, 0.68));
+  packFlap.position.set(0, 0.55, -0.25);
+  const packClasp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), m(0xdca832, 0.25, 0.8));
+  packClasp.position.set(0, 0.51, -0.34);
   g.add(pack, packFlap, packClasp);
 
-  // Articulated Arms + Cuffs + Mitten Hands
-  const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-0.27, 0.5, 0);
-  const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.2, 8, 12), m(tunicColor, 0.6));
-  leftArm.position.y = -0.1;
-  const leftCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.045, 12), m(0xf8f9fa, 0.75));
-  leftCuff.position.y = -0.18;
-  const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), m(0xffcfb0, 0.5));
-  leftHand.position.y = -0.23;
-  leftArmPivot.add(leftArm, leftCuff, leftHand);
-
-  const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(0.27, 0.5, 0);
-  rightArmPivot.add(leftArm.clone(), leftCuff.clone(), leftHand.clone());
+  // Articulated Shoulder-Pivoted Arms + Cuffs + Mitten Hands (natural full arm swing!)
+  const makeArm = (sx: number) => {
+    const armPivot = new THREE.Group();
+    armPivot.position.set(sx, 0.58, 0);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.22, 8, 12), m(tunicColor, 0.64));
+    arm.position.y = -0.12;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.045, 12), m(0xe6dfd3, 0.78));
+    cuff.position.y = -0.22;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), m(0xebb896, 0.58));
+    hand.position.y = -0.27;
+    armPivot.add(arm, cuff, hand);
+    // Natural gentle outward arm hang
+    armPivot.rotation.z = sx > 0 ? 0.12 : -0.12;
+    return armPivot;
+  };
+  const leftArmPivot = makeArm(-0.28);
+  const rightArmPivot = makeArm(0.28);
   g.add(leftArmPivot, rightArmPivot);
 
   // Sculpted Head + Ears + Rosy Cheeks
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.225, 18, 16), m(0xebb896, 0.6));
-  head.position.y = 0.7;
+  head.position.y = 0.78;
   g.add(head);
   for (const sx of [-0.21, 0.21]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), m(0xe3ab88, 0.62));
-    ear.position.set(sx, 0.7, 0.01);
+    ear.position.set(sx, 0.78, 0.01);
     const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), m(0xd97589, 0.62));
     cheek.scale.set(1.1, 0.7, 0.45);
-    cheek.position.set(sx * 0.62, 0.66, 0.195);
+    cheek.position.set(sx * 0.62, 0.74, 0.195);
     g.add(ear, cheek);
   }
 
@@ -404,58 +409,58 @@ export function buildGnomeMesh(hatColor = 0xe63946, tunicColor = 0x2a6f97): THRE
   const beardMat = m(0xe8e2d8, 0.88);
   const beardCore = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.34, 14), beardMat);
   beardCore.rotation.x = Math.PI;
-  beardCore.position.set(0, 0.51, 0.13);
+  beardCore.position.set(0, 0.59, 0.13);
   const beardPuffL = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 10), beardMat);
-  beardPuffL.position.set(-0.11, 0.59, 0.16);
+  beardPuffL.position.set(-0.11, 0.67, 0.16);
   const beardPuffR = beardPuffL.clone();
   beardPuffR.position.x = 0.11;
   const stacheL = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.09, 6, 8), beardMat);
   stacheL.rotation.z = 1.25;
-  stacheL.position.set(-0.07, 0.635, 0.22);
+  stacheL.position.set(-0.07, 0.715, 0.22);
   const stacheR = stacheL.clone();
   stacheR.position.x = 0.07;
   stacheR.rotation.z = -1.25;
   g.add(beardCore, beardPuffL, beardPuffR, stacheL, stacheR);
 
   // Big Shiny Round Nose
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), m(0xf4978e, 0.4));
-  nose.position.set(0, 0.69, 0.235);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), m(0xde877e, 0.48));
+  nose.position.set(0, 0.77, 0.235);
   g.add(nose);
 
   // Rounded Domino Burglar Mask + Glossy Expressive Eyes
-  const mask = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.23, 6, 12), m(0x181a20, 0.5));
+  const mask = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.23, 6, 12), m(0x181a20, 0.52));
   mask.rotation.z = Math.PI / 2;
-  mask.position.set(0, 0.755, 0.185);
+  mask.position.set(0, 0.835, 0.185);
   g.add(mask);
   for (const ex of [-0.078, 0.078]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), m(0xffffff, 0.15));
-    eye.position.set(ex, 0.755, 0.225);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), m(0xf4f4f0, 0.2));
+    eye.position.set(ex, 0.835, 0.225);
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), m(0x0f172a, 0.1));
-    pupil.position.set(ex, 0.755, 0.252);
+    pupil.position.set(ex, 0.835, 0.252);
     const glint = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    glint.position.set(ex + 0.01, 0.768, 0.264);
+    glint.position.set(ex + 0.01, 0.848, 0.264);
     g.add(eye, pupil, glint);
   }
 
-  // Tall Whimsical Pointy Gnome Hat with Rim & White Pom-Pom!
+  // Tall Whimsical Pointy Gnome Hat with Rim & Warm Pom-Pom!
   const hatPivot = new THREE.Group();
-  hatPivot.position.set(0, 0.84, 0);
-  const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 10, 20), m(hatColor, 0.62));
+  hatPivot.position.set(0, 0.92, 0);
+  const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 10, 20), m(hatColor, 0.65));
   hatBrim.rotation.x = Math.PI / 2;
-  const hatLower = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.56, 18), m(hatColor, 0.58));
-  hatLower.position.set(0.02, 0.26, -0.02);
+  const hatLower = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.54, 18), m(hatColor, 0.62));
+  hatLower.position.set(0.02, 0.25, -0.02);
   hatLower.rotation.z = 0.09;
   hatLower.rotation.x = -0.07;
-  const hatTip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 12), m(hatColor, 0.58));
-  hatTip.position.set(-0.04, 0.54, -0.08);
+  const hatTip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 12), m(hatColor, 0.62));
+  hatTip.position.set(-0.04, 0.53, -0.08);
   hatTip.rotation.z = 0.45;
   hatTip.rotation.x = -0.25;
   const pom = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), m(0xeae4da, 0.9));
-  pom.position.set(-0.1, 0.61, -0.11);
+  pom.position.set(-0.1, 0.6, -0.11);
   hatPivot.add(hatBrim, hatLower, hatTip, pom);
   g.add(hatPivot);
 
-  g.userData = { leftArmPivot, rightArmPivot, leftFoot, rightFoot, hatPivot };
+  g.userData = { leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot, hatPivot };
   return addShadows(g);
 }
 
