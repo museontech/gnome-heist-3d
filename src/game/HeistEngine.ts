@@ -69,7 +69,10 @@ const CREW_TUNICS = [0x243b57, 0x2c5742, 0x4f2978, 0x7d5336, 0x61287d, 0x35573c,
 
 const _tmpQuat = new THREE.Quaternion();
 const _tmpQuat2 = new THREE.Quaternion();
+const _tmpQuat3 = new THREE.Quaternion();
 const _tmpQuatLocal = new THREE.Quaternion();
+const _tmpVec3 = new THREE.Vector3();
+const _tmpAxis = new THREE.Vector3();
 const _axisX = new THREE.Vector3(1, 0, 0);
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisZ = new THREE.Vector3(0, 0, 1);
@@ -654,6 +657,8 @@ export class HeistEngine {
       agent.characterHeight = Math.max(1.0, asset.height);
       agent.facingFlipY = this.customFacingFlipY;
 
+      // Detect humanoid rig BEFORE starting AnimationMixer so we capture exact clean rest pose + T-pose arm drop!
+      const detectedRig = detectHumanoidRig(inner);
       const { walkClip, idleClip } = selectCharacterClips(asset.animations);
       if (walkClip) {
         const mixer = new THREE.AnimationMixer(inner);
@@ -669,13 +674,14 @@ export class HeistEngine {
         agent.mixer = mixer;
         agent.walkAction = walkAct;
         agent.idleAction = idleAct;
-        agent.proceduralRig = null;
+        // Keep detectedRig alongside mixer so we can cleanly stop to Standing Idle AND raise arms when carrying loot!
+        agent.proceduralRig = detectedRig;
         agent.hasRigAnims = true;
       } else {
         agent.mixer = null;
         agent.walkAction = null;
         agent.idleAction = null;
-        agent.proceduralRig = detectHumanoidRig(inner);
+        agent.proceduralRig = detectedRig;
         agent.hasRigAnims = false;
       }
     } else {
@@ -740,6 +746,7 @@ export class HeistEngine {
       bonkTimer: 0,
       waddlePhase: Math.random() * Math.PI * 2,
       strideBlend: 0,
+      carryBlend: 0,
       landingSquish: 0,
       idleSeed: Math.random() * 100,
       aiState: 'follow',
@@ -2795,8 +2802,11 @@ export class HeistEngine {
     const speedRatio = Math.min(1, horizSpeed / 5.2);
     const targetStride = g.grounded && g.bonkTimer <= 0 && g.pancakeTimer <= 0 ? speedRatio : 0;
 
-    // Smooth ease-in/out for crisp start & stop
+    // Smooth ease-in/out for crisp start, stop & overhead carrying transition
     g.strideBlend += (targetStride - g.strideBlend) * Math.min(1, dt * 12);
+    if (targetStride === 0 && g.strideBlend < 0.004) g.strideBlend = 0;
+    g.carryBlend += ((carrying ? 1 : 0) - g.carryBlend) * Math.min(1, dt * 12);
+    if (!carrying && g.carryBlend < 0.004) g.carryBlend = 0;
     g.landingSquish *= Math.max(0, 1 - dt * 11);
 
     if (g.strideBlend > 0.02) {
@@ -2814,21 +2824,131 @@ export class HeistEngine {
     }
 
     const b = g.strideBlend;
+    const cb = g.carryBlend;
     const breath = Math.sin(this.time * 2.5 + g.idleSeed) * 0.014 * (1 - b * 0.8);
     const sy = Math.max(0.84, Math.min(1.16, 1 + g.landingSquish * 0.55 + breath));
     const sxz = 1 / Math.sqrt(sy);
 
-    // ===== TIER 1: Embedded Rig Walk / Idle Clips =====
+    // Helper: compute target bone local quaternion for a world-space delta rotation in modelInner space
+    const computeBoneTargetQuat = (
+      rig: NonNullable<GnomeAgent['proceduralRig']>,
+      part: THREE.Object3D,
+      qDeltaWorld: THREE.Quaternion,
+      out: THREE.Quaternion
+    ): boolean => {
+      const rest = rig.restQuats.get(part);
+      const pWorld = rig.parentWorldQuats.get(part);
+      const pInv = rig.parentInvWorldQuats.get(part);
+      if (!rest || !pWorld || !pInv) return false;
+      _tmpQuatLocal.copy(pInv).multiply(qDeltaWorld).multiply(pWorld);
+      out.copy(_tmpQuatLocal).multiply(rest);
+      return true;
+    };
+
+    // ===== TIER 1: Embedded Rig Walk / Run / Idle Clips =====
     if (g.hasRigAnims && g.mixer && g.walkAction) {
+      const rig = g.proceduralRig;
+      const dir = g.facingFlipY === 0 ? 1 : -1;
+
       if (g.idleAction) {
         g.walkAction.setEffectiveWeight(b);
         g.idleAction.setEffectiveWeight(1 - b);
         g.walkAction.timeScale = 0.72 + speedRatio * 0.72;
         g.mixer.update(dt);
       } else {
-        g.walkAction.timeScale = b > 0.06 ? 0.55 + speedRatio * 0.85 : 0.05;
-        g.mixer.update(dt);
+        // Single-clip rigged character (e.g. Meshy Running/Walking GLB with NO idle clip):
+        // Advance run clip ONLY while moving (NEVER slow-motion running while standing still!),
+        // and smoothly blend the skeleton back into a grounded, relaxed standing pose when stopped!
+        if (b > 0.025) {
+          g.walkAction.timeScale = 0.65 + speedRatio * 0.85;
+          g.mixer.update(dt);
+        } else {
+          g.walkAction.timeScale = 0;
+          g.mixer.update(0);
+        }
+
+        if (rig) {
+          const idleWeight = 1 - b;
+          if (idleWeight > 0.002) {
+            // Smoothly return hips translation to grounded rest height when standing still
+            if (rig.hips) {
+              _tmpVec3.copy(rig.hips.position);
+              rig.hips.position.copy(rig.restHipsPos).lerp(_tmpVec3, b);
+            }
+
+            // Smoothly blend every bone from relaxed standing idle pose -> animated run pose by b
+            const idleBreathArm = Math.sin(this.time * 2.2 + g.idleSeed) * 0.025;
+            for (const [bone, restQ] of rig.allBoneRestQuats.entries()) {
+              _tmpQuat3.copy(bone.quaternion); // current animated run pose from mixer
+              if (bone === rig.leftArm) {
+                _tmpQuat.setFromAxisAngle(_axisZ, rig.leftArmDropZ + idleBreathArm);
+                computeBoneTargetQuat(rig, bone, _tmpQuat, _tmpQuat2);
+                bone.quaternion.copy(_tmpQuat2).slerp(_tmpQuat3, b);
+              } else if (bone === rig.rightArm) {
+                _tmpQuat.setFromAxisAngle(_axisZ, rig.rightArmDropZ - idleBreathArm);
+                computeBoneTargetQuat(rig, bone, _tmpQuat, _tmpQuat2);
+                bone.quaternion.copy(_tmpQuat2).slerp(_tmpQuat3, b);
+              } else if (bone === rig.leftForeArm) {
+                _tmpAxis.copy(_axisX).applyAxisAngle(_axisZ, -rig.leftArmDropZ);
+                _tmpQuat.setFromAxisAngle(_tmpAxis, -0.16 * dir);
+                computeBoneTargetQuat(rig, bone, _tmpQuat, _tmpQuat2);
+                bone.quaternion.copy(_tmpQuat2).slerp(_tmpQuat3, b);
+              } else if (bone === rig.rightForeArm) {
+                _tmpAxis.copy(_axisX).applyAxisAngle(_axisZ, -rig.rightArmDropZ);
+                _tmpQuat.setFromAxisAngle(_tmpAxis, -0.16 * dir);
+                computeBoneTargetQuat(rig, bone, _tmpQuat, _tmpQuat2);
+                bone.quaternion.copy(_tmpQuat2).slerp(_tmpQuat3, b);
+              } else {
+                bone.quaternion.copy(restQ).slerp(_tmpQuat3, b);
+              }
+            }
+          }
+        }
       }
+
+      // Upper-Body Overhead Carry Layer! Raises arms to hold giant loot while legs keep running!
+      if (cb > 0.004 && rig) {
+        // Settle clavicles/shoulders cleanly so raised arms don't twist during the run clip
+        if (rig.leftShoulder) {
+          const restS = rig.restQuats.get(rig.leftShoulder);
+          if (restS) rig.leftShoulder.quaternion.slerp(restS, cb);
+        }
+        if (rig.rightShoulder) {
+          const restS = rig.restQuats.get(rig.rightShoulder);
+          if (restS) rig.rightShoulder.quaternion.slerp(restS, cb);
+        }
+        if (rig.leftArm) {
+          _tmpQuat.setFromAxisAngle(_axisX, -2.68 * dir);
+          _tmpQuat2.setFromAxisAngle(_axisZ, rig.leftArmDropZ);
+          _tmpQuat.multiply(_tmpQuat2);
+          if (computeBoneTargetQuat(rig, rig.leftArm, _tmpQuat, _tmpQuat3)) {
+            rig.leftArm.quaternion.slerp(_tmpQuat3, cb);
+          }
+        }
+        if (rig.rightArm) {
+          _tmpQuat.setFromAxisAngle(_axisX, -2.68 * dir);
+          _tmpQuat2.setFromAxisAngle(_axisZ, rig.rightArmDropZ);
+          _tmpQuat.multiply(_tmpQuat2);
+          if (computeBoneTargetQuat(rig, rig.rightArm, _tmpQuat, _tmpQuat3)) {
+            rig.rightArm.quaternion.slerp(_tmpQuat3, cb);
+          }
+        }
+        if (rig.leftForeArm) {
+          _tmpAxis.copy(_axisX).applyAxisAngle(_axisZ, -rig.leftArmDropZ);
+          _tmpQuat.setFromAxisAngle(_tmpAxis, -0.32 * dir);
+          if (computeBoneTargetQuat(rig, rig.leftForeArm, _tmpQuat, _tmpQuat3)) {
+            rig.leftForeArm.quaternion.slerp(_tmpQuat3, cb);
+          }
+        }
+        if (rig.rightForeArm) {
+          _tmpAxis.copy(_axisX).applyAxisAngle(_axisZ, -rig.rightArmDropZ);
+          _tmpQuat.setFromAxisAngle(_tmpAxis, -0.32 * dir);
+          if (computeBoneTargetQuat(rig, rig.rightForeArm, _tmpQuat, _tmpQuat3)) {
+            rig.rightForeArm.quaternion.slerp(_tmpQuat3, cb);
+          }
+        }
+      }
+
       g.visual.scale.set(sxz, sy, sxz);
       g.visual.position.y = 0;
       g.visual.rotation.set(b * 0.04, 0, 0);
@@ -2865,31 +2985,31 @@ export class HeistEngine {
       applyWorldQuat(rig.leftLeg, _tmpQuat.setFromAxisAngle(_axisX, kneeL));
       applyWorldQuat(rig.rightLeg, _tmpQuat.setFromAxisAngle(_axisX, kneeR));
 
-      // 3. Natural Opposite Arm Swing (left leg forward -> right arm forward, left arm back!)
-      if (carrying) {
-        _tmpQuat.setFromAxisAngle(_axisX, -2.62 * dir);
-        _tmpQuat2.setFromAxisAngle(_axisZ, rig.leftArmDropZ);
-        applyWorldQuat(rig.leftArm, _tmpQuat.multiply(_tmpQuat2));
+      // 3. Natural Opposite Arm Swing + Smooth Overhead Carry Transition!
+      const armAmp = 0.58;
+      const walkArmLX = s * armAmp;
+      const walkArmRX = -s * armAmp;
+      const carryArmX = -2.68 * dir;
+      const finalArmLX = walkArmLX * (1 - cb) + carryArmX * cb;
+      const finalArmRX = walkArmRX * (1 - cb) + carryArmX * cb;
 
-        _tmpQuat.setFromAxisAngle(_axisX, -2.62 * dir);
-        _tmpQuat2.setFromAxisAngle(_axisZ, rig.rightArmDropZ);
-        applyWorldQuat(rig.rightArm, _tmpQuat.multiply(_tmpQuat2));
+      _tmpQuat.setFromAxisAngle(_axisX, finalArmLX);
+      _tmpQuat2.setFromAxisAngle(_axisZ, rig.leftArmDropZ);
+      applyWorldQuat(rig.leftArm, _tmpQuat.multiply(_tmpQuat2));
 
-        applyWorldQuat(rig.leftForeArm, _tmpQuat.setFromAxisAngle(_axisX, -0.3 * dir));
-        applyWorldQuat(rig.rightForeArm, _tmpQuat.setFromAxisAngle(_axisX, -0.3 * dir));
-      } else {
-        const armAmp = 0.58;
-        _tmpQuat.setFromAxisAngle(_axisX, s * armAmp);
-        _tmpQuat2.setFromAxisAngle(_axisZ, rig.leftArmDropZ);
-        applyWorldQuat(rig.leftArm, _tmpQuat.multiply(_tmpQuat2));
+      _tmpQuat.setFromAxisAngle(_axisX, finalArmRX);
+      _tmpQuat2.setFromAxisAngle(_axisZ, rig.rightArmDropZ);
+      applyWorldQuat(rig.rightArm, _tmpQuat.multiply(_tmpQuat2));
 
-        _tmpQuat.setFromAxisAngle(_axisX, -s * armAmp);
-        _tmpQuat2.setFromAxisAngle(_axisZ, rig.rightArmDropZ);
-        applyWorldQuat(rig.rightArm, _tmpQuat.multiply(_tmpQuat2));
-
-        // Gentle natural forearm curl on forward arm swing
-        applyWorldQuat(rig.leftForeArm, _tmpQuat.setFromAxisAngle(_axisX, (-0.18 - Math.max(0, -rawSin) * 0.28 * b) * dir));
-        applyWorldQuat(rig.rightForeArm, _tmpQuat.setFromAxisAngle(_axisX, (-0.18 - Math.max(0, rawSin) * 0.28 * b) * dir));
+      if (rig.leftForeArm) {
+        const elbowL = ((-0.16 - Math.max(0, -rawSin) * 0.28 * b) * (1 - cb) - 0.32 * cb) * dir;
+        _tmpAxis.copy(_axisX).applyAxisAngle(_axisZ, -rig.leftArmDropZ);
+        applyWorldQuat(rig.leftForeArm, _tmpQuat.setFromAxisAngle(_tmpAxis, elbowL));
+      }
+      if (rig.rightForeArm) {
+        const elbowR = ((-0.16 - Math.max(0, rawSin) * 0.28 * b) * (1 - cb) - 0.32 * cb) * dir;
+        _tmpAxis.copy(_axisX).applyAxisAngle(_axisZ, -rig.rightArmDropZ);
+        applyWorldQuat(rig.rightForeArm, _tmpQuat.setFromAxisAngle(_tmpAxis, elbowR));
       }
 
       // 4. Subtle Natural Torso Counter-Twist + Steady Level Head (NO side-to-side wobbling!)

@@ -316,81 +316,142 @@ export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null
   const pool: THREE.Object3D[] = useBones ? bones : namedNodes;
   if (pool.length < 3) return null;
 
-  const find = (patterns: RegExp[], exclude?: THREE.Object3D): THREE.Object3D | undefined => {
+  const find = (
+    patterns: RegExp[],
+    exclude?: THREE.Object3D,
+    reject?: RegExp
+  ): THREE.Object3D | undefined => {
     for (const pat of patterns) {
-      const hit = pool.find((n) => n !== exclude && pat.test(n.name));
+      const hit = pool.find(
+        (n) => n !== exclude && pat.test(n.name) && (!reject || !reject.test(n.name))
+      );
       if (hit) return hit;
     }
     return undefined;
   };
 
   const hips = find([/hips/i, /pelvis/i, /^root$/i]);
-  const spine = find([/spine2/i, /spine1/i, /spine/i, /chest/i, /torso/i]);
-  const head = find([/^head$/i, /head/i]);
+  const spine = find([/spine0?2/i, /spine0?1/i, /spine/i, /chest/i, /torso/i, /upperbody/i]);
+  const head = find([/^head$/i, /head(?![a-z]*top)/i, /head/i]);
 
-  const leftUpLeg = find([
-    /left.*upleg/i,
-    /l_?thigh/i,
-    /thigh[._-]?l/i,
-    /upleg[._-]?l/i,
-    /left.*thigh/i,
-    /left.*hip/i,
-    /left.*legpivot/i,
-    /^left_?leg$/i,
-    /^leg[._-]?l$/i,
-  ]);
-  const rightUpLeg = find([
-    /right.*upleg/i,
-    /r_?thigh/i,
-    /thigh[._-]?r/i,
-    /upleg[._-]?r/i,
-    /right.*thigh/i,
-    /right.*hip/i,
-    /right.*legpivot/i,
-    /^right_?leg$/i,
-    /^leg[._-]?r$/i,
-  ]);
+  const leftUpLeg = find(
+    [
+      /left.*up(?:per)?[_ .:-]?leg/i,
+      /up(?:per)?[_ .:-]?leg.*left/i,
+      /up(?:per)?[_ .:-]?leg.*[_ .:-]?l(?![a-z])/i,
+      /l[_ .:-]?thigh/i,
+      /thigh[_ .:-]?l(?![a-z])/i,
+      /thigh.*left/i,
+      /left.*thigh/i,
+      /left.*hip/i,
+      /left.*legpivot/i,
+      /left[_ .:-]?leg(?![a-z])/i,
+      /leg[_ .:-]?left/i,
+      /^leg[_ .:-]?l$/i,
+    ],
+    undefined,
+    /lower|shin|calf|foot|toe|ankle/i
+  );
+  const rightUpLeg = find(
+    [
+      /right.*up(?:per)?[_ .:-]?leg/i,
+      /up(?:per)?[_ .:-]?leg.*right/i,
+      /up(?:per)?[_ .:-]?leg.*[_ .:-]?r(?![a-z])/i,
+      /r[_ .:-]?thigh/i,
+      /thigh[_ .:-]?r(?![a-z])/i,
+      /thigh.*right/i,
+      /right.*thigh/i,
+      /right.*hip/i,
+      /right.*legpivot/i,
+      /right[_ .:-]?leg(?![a-z])/i,
+      /leg[_ .:-]?right/i,
+      /^leg[_ .:-]?r$/i,
+    ],
+    undefined,
+    /lower|shin|calf|foot|toe|ankle/i
+  );
 
   const leftLeg = find(
-    [/left.*(?:shin|calf|lowerleg|knee|leg$)/i, /l_?(?:shin|calf|lowerleg)/i, /(?:shin|calf|lowerleg)[._-]?l/i],
-    leftUpLeg
+    [
+      /left.*(?:shin|calf|lower[_ .:-]?leg|knee)/i,
+      /left.*leg(?![a-z])/i,
+      /l[_ .:-]?(?:shin|calf|lower[_ .:-]?leg)/i,
+      /(?:shin|calf|lower[_ .:-]?leg)[_ .:-]?l(?![a-z])/i,
+    ],
+    leftUpLeg,
+    /up(?:per)?|thigh|foot|toe/i
   );
   const rightLeg = find(
-    [/right.*(?:shin|calf|lowerleg|knee|leg$)/i, /r_?(?:shin|calf|lowerleg)/i, /(?:shin|calf|lowerleg)[._-]?r/i],
-    rightUpLeg
+    [
+      /right.*(?:shin|calf|lower[_ .:-]?leg|knee)/i,
+      /right.*leg(?![a-z])/i,
+      /r[_ .:-]?(?:shin|calf|lower[_ .:-]?leg)/i,
+      /(?:shin|calf|lower[_ .:-]?leg)[_ .:-]?r(?![a-z])/i,
+    ],
+    rightUpLeg,
+    /up(?:per)?|thigh|foot|toe/i
   );
 
-  const leftArm = find([
-    /left.*upperarm/i,
-    /l_?upperarm/i,
-    /upperarm[._-]?l/i,
-    /left.*armpivot/i,
-    /left.*arm$/i,
-    /^l_?arm$/i,
-    /arm[._-]?l$/i,
-  ]);
-  const rightArm = find([
-    /right.*upperarm/i,
-    /r_?upperarm/i,
-    /upperarm[._-]?r/i,
-    /right.*armpivot/i,
-    /right.*arm$/i,
-    /^r_?arm$/i,
-    /arm[._-]?r$/i,
-  ]);
+  const leftShoulder = find([/left.*(?:shoulder|clavicle|collar)/i, /l[_ .:-]?(?:shoulder|clavicle)/i, /(?:shoulder|clavicle)[_ .:-]?l(?![a-z])/i]);
+  const rightShoulder = find([/right.*(?:shoulder|clavicle|collar)/i, /r[_ .:-]?(?:shoulder|clavicle)/i, /(?:shoulder|clavicle)[_ .:-]?r(?![a-z])/i]);
+
+  const leftArm = find(
+    [
+      /left.*up(?:per)?[_ .:-]?arm/i,
+      /up(?:per)?[_ .:-]?arm.*left/i,
+      /up(?:per)?[_ .:-]?arm[_ .:-]?l(?![a-z])/i,
+      /l[_ .:-]?up(?:per)?[_ .:-]?arm/i,
+      /left.*armpivot/i,
+      /left[_ .:-]?arm(?![a-z])/i,
+      /arm[_ .:-]?left/i,
+      /left.*arm$/i,
+      /^l[_ .:-]?arm$/i,
+      /arm[_ .:-]?l(?![a-z])/i,
+    ],
+    leftShoulder,
+    /fore|lower|hand|finger|wrist|shoulder|clavicle|collar/i
+  );
+  const rightArm = find(
+    [
+      /right.*up(?:per)?[_ .:-]?arm/i,
+      /up(?:per)?[_ .:-]?arm.*right/i,
+      /up(?:per)?[_ .:-]?arm[_ .:-]?r(?![a-z])/i,
+      /r[_ .:-]?up(?:per)?[_ .:-]?arm/i,
+      /right.*armpivot/i,
+      /right[_ .:-]?arm(?![a-z])/i,
+      /arm[_ .:-]?right/i,
+      /right.*arm$/i,
+      /^r[_ .:-]?arm$/i,
+      /arm[_ .:-]?r(?![a-z])/i,
+    ],
+    rightShoulder,
+    /fore|lower|hand|finger|wrist|shoulder|clavicle|collar/i
+  );
 
   const leftForeArm = find(
-    [/left.*forearm/i, /left.*lowerarm/i, /l_?forearm/i, /lowerarm[._-]?l/i, /left.*elbow/i],
-    leftArm
+    [
+      /left.*(?:fore[_ .:-]?arm|lower[_ .:-]?arm|elbow)/i,
+      /(?:fore[_ .:-]?arm|lower[_ .:-]?arm|elbow).*left/i,
+      /l[_ .:-]?(?:fore[_ .:-]?arm|lower[_ .:-]?arm)/i,
+      /(?:fore[_ .:-]?arm|lower[_ .:-]?arm)[_ .:-]?l(?![a-z])/i,
+    ],
+    leftArm,
+    /hand|finger|wrist/i
   );
   const rightForeArm = find(
-    [/right.*forearm/i, /right.*lowerarm/i, /r_?forearm/i, /lowerarm[._-]?r/i, /right.*elbow/i],
-    rightArm
+    [
+      /right.*(?:fore[_ .:-]?arm|lower[_ .:-]?arm|elbow)/i,
+      /(?:fore[_ .:-]?arm|lower[_ .:-]?arm|elbow).*right/i,
+      /r[_ .:-]?(?:fore[_ .:-]?arm|lower[_ .:-]?arm)/i,
+      /(?:fore[_ .:-]?arm|lower[_ .:-]?arm)[_ .:-]?r(?![a-z])/i,
+    ],
+    rightArm,
+    /hand|finger|wrist/i
   );
 
   if (!leftUpLeg && !rightUpLeg && !leftArm && !rightArm) return null;
 
-  // Snapshot transforms in obj's local rest frame (temporarily zeroing obj rotation/pos if needed)
+  // Snapshot transforms in obj's local rest frame (BEFORE any AnimationMixer overwrites them!)
   obj.updateMatrixWorld(true);
   const objWorldQuat = new THREE.Quaternion();
   obj.getWorldQuaternion(objWorldQuat);
@@ -398,6 +459,7 @@ export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null
   const objInvWorldMat = obj.matrixWorld.clone().invert();
 
   const restQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+  const allBoneRestQuats = new Map<THREE.Object3D, THREE.Quaternion>();
   const parentWorldQuats = new Map<THREE.Object3D, THREE.Quaternion>();
   const parentInvWorldQuats = new Map<THREE.Object3D, THREE.Quaternion>();
 
@@ -409,15 +471,23 @@ export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null
     rightUpLeg,
     leftLeg,
     rightLeg,
+    leftShoulder,
+    rightShoulder,
     leftArm,
     rightArm,
     leftForeArm,
     rightForeArm,
   ];
 
+  // Record rest pose of EVERY bone so standing idle resets the whole skeleton cleanly (no stuck mid-stride pose!)
+  for (const b of pool) {
+    allBoneRestQuats.set(b, b.quaternion.clone());
+  }
+
   for (const part of allParts) {
     if (!part) continue;
     restQuats.set(part, part.quaternion.clone());
+    allBoneRestQuats.set(part, part.quaternion.clone());
     const pWorld = new THREE.Quaternion();
     if (part.parent) {
       part.parent.getWorldQuaternion(pWorld);
@@ -443,7 +513,6 @@ export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null
       foreArm.getWorldPosition(tipPos).applyMatrix4(objInvWorldMat);
       hasTip = true;
     } else if (arm.children.length > 0) {
-      // Find child furthest from shoulder (e.g. LeftArmEnd bone or sleeve/hand mesh)
       let bestDist = 0;
       const cand = new THREE.Vector3();
       for (const ch of arm.children) {
@@ -462,8 +531,8 @@ export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null
     if (dir.lengthSq() < 1e-5) return 0;
     const horiz = Math.abs(dir.x);
     const down = -dir.y;
-    const angleFromDown = Math.atan2(horiz, down); // 0 = hanging straight down, pi/2 = T-pose!
-    if (angleFromDown <= 0.34) return 0; // Already hanging naturally at sides!
+    const angleFromDown = Math.atan2(horiz, down);
+    if (angleFromDown <= 0.34) return 0;
 
     const dropAmount = Math.max(0, Math.min(1.42, angleFromDown - 0.18));
     const sideSign = Math.abs(armPos.x) > 0.01 ? Math.sign(armPos.x) : fallbackSign;
@@ -481,16 +550,20 @@ export function detectHumanoidRig(obj: THREE.Object3D): ProceduralBoneRig | null
     rightUpLeg,
     leftLeg,
     rightLeg,
+    leftShoulder,
+    rightShoulder,
     leftArm,
     rightArm,
     leftForeArm,
     rightForeArm,
     restQuats,
+    allBoneRestQuats,
     parentWorldQuats,
     parentInvWorldQuats,
     leftArmDropZ,
     rightArmDropZ,
     restHipsY: hips ? hips.position.y : 0,
+    restHipsPos: hips ? hips.position.clone() : new THREE.Vector3(),
     source: obj.userData?.autoSkinned ? 'autoskin' : useBones ? 'skeleton' : 'pivots',
   };
 }

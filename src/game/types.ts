@@ -74,11 +74,15 @@ export interface ProceduralBoneRig {
   rightUpLeg?: THREE.Object3D;
   leftLeg?: THREE.Object3D;
   rightLeg?: THREE.Object3D;
+  leftShoulder?: THREE.Object3D;
+  rightShoulder?: THREE.Object3D;
   leftArm?: THREE.Object3D;
   rightArm?: THREE.Object3D;
   leftForeArm?: THREE.Object3D;
   rightForeArm?: THREE.Object3D;
   restQuats: Map<THREE.Object3D, THREE.Quaternion>;
+  /** Full skeleton rest quaternions (so single-clip animated models cleanly settle to standing idle!) */
+  allBoneRestQuats: Map<THREE.Object3D, THREE.Quaternion>;
   /** Parent world rotation at rest (in modelInner space) for exact axis-independent limb animation */
   parentWorldQuats: Map<THREE.Object3D, THREE.Quaternion>;
   parentInvWorldQuats: Map<THREE.Object3D, THREE.Quaternion>;
@@ -86,6 +90,7 @@ export interface ProceduralBoneRig {
   leftArmDropZ: number;
   rightArmDropZ: number;
   restHipsY: number;
+  restHipsPos: THREE.Vector3;
   source: 'skeleton' | 'pivots' | 'autoskin';
 }
 
@@ -181,6 +186,7 @@ export interface GnomeAgent {
   bonkTimer: number;
   waddlePhase: number;
   strideBlend: number; // Smooth 0..1 walk transition for natural acceleration/deceleration
+  carryBlend: number; // Smooth 0..1 overhead arm-lift transition when carrying loot!
   landingSquish: number; // Springy landing squish & jump stretch
   idleSeed: number;
   aiState: 'follow' | 'seek' | 'haul' | 'flee' | 'celebrate';
