@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GNOME HEIST 3D — Tiny Burglars · Giant Chaos</title>
-    <script type="module" crossorigin src="./assets/index-CyRhf5Gs.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CVeDqRV6.css">
+    <script type="module" crossorigin src="./assets/index-NpbnFstF.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DuBbCiOM.css">
   </head>
   <body>
     <div id="app">
@@ -79,6 +79,8 @@
           <button class="btn-hud" id="btn-poster" title="Generate & download your Wanted Poster!">📜 Wanted</button>
           <button class="btn-hud" id="btn-spawn-crew" title="Summon 3 more AI burglar gnomes">🧙 +3</button>
           <button class="btn-hud" id="btn-viral" title="Toggle 9:16 vertical short-video frame">🎥 9:16</button>
+          <button class="btn-hud" id="btn-hide-ui" title="Hide all buttons &amp; HUD for clean recording [H]">👁️ Hide UI</button>
+          <button class="btn-hud" id="btn-fullscreen" title="Toggle Fullscreen">⛶ Full</button>
           <button class="btn-hud" id="btn-reset" title="Restock all room loot">🔄</button>
           <button class="btn-hud" id="btn-mute" title="Toggle audio">🔊</button>
         </div>
@@ -95,8 +97,9 @@
             <span><b>E / Click</b> Grab Loot or Buddy</span>
             <span><b>F</b> Yeet!</span>
             <span><b>Q</b> Chaos Horn</span>
-            <span><b>R</b> Giant Smacker</span>
+            <span><b>R / 1-4</b> Giant Smackers</span>
             <span><b>T</b> Locate Target</span>
+            <span><b>H</b> Hide UI</span>
             <span><b>Drag</b> Orbit</span>
           </div>
         </div>
@@ -239,6 +242,29 @@
           </div>
         </div>
       </div>
+
+      <!-- Off-Canvas Studio Director Rail (sits outside the 9:16 frame, or ghost hover button in landscape Clean Mode) -->
+      <aside class="studio-rail hidden" id="studio-rail" aria-label="Recording controls">
+        <div class="rail-header">🎬 STUDIO</div>
+        <button class="rail-btn rail-primary" id="rail-toggle-ui" title="Show or Hide all in-frame buttons [H]">👁️ Show UI [H]</button>
+        <button class="rail-btn" id="rail-fullscreen" title="Toggle Fullscreen">⛶ Fullscreen</button>
+        <button class="rail-btn" id="rail-exit-viral" title="Exit 9:16 vertical frame">🖥️ Exit 9:16</button>
+        <button class="rail-btn" id="rail-toggle-bubbles" title="Show or hide comic speech bubbles">💬 Bubbles: ON</button>
+        <div class="rail-divider"></div>
+        <div class="rail-sub">OFF-CAMERA TRIGGERS</div>
+        <div class="rail-smack-grid">
+          <button class="rail-ico-btn" data-rail-smack="slipper" title="Drop Giant Slipper [1]">🩴</button>
+          <button class="rail-ico-btn" data-rail-smack="pan" title="Drop Giant Frying Pan [2]">🍳</button>
+          <button class="rail-ico-btn" data-rail-smack="swatter" title="Drop Mega Fly Swatter [3]">🦟</button>
+          <button class="rail-ico-btn" data-rail-smack="mallet" title="Drop Squeaky Mallet [4]">🔨</button>
+        </div>
+        <div class="rail-action-grid">
+          <button class="rail-mini-btn" id="rail-horn" title="Chaos Horn [Q]">🎺 Horn</button>
+          <button class="rail-mini-btn" id="rail-rain" title="Loot Rain">🌧️ Rain</button>
+          <button class="rail-mini-btn" id="rail-mega" title="Mega Gnome">🍄 Mega</button>
+          <button class="rail-mini-btn" id="rail-poster" title="Wanted Poster">📜 Poster</button>
+        </div>
+      </aside>
     </div>
 
   </body>
