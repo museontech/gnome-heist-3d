@@ -1464,6 +1464,10 @@ export class HeistEngine {
 
   private bindInput() {
     window.addEventListener('resize', () => this.onResize());
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => this.onResize());
+      ro.observe(this.container);
+    }
 
     window.addEventListener('keydown', (e) => {
       if (
@@ -1489,6 +1493,18 @@ export class HeistEngine {
       } else if (e.code === 'KeyR') {
         e.preventDefault();
         this.cycleSmackTool();
+      } else if (e.code === 'Digit1') {
+        e.preventDefault();
+        this.triggerSmack('slipper');
+      } else if (e.code === 'Digit2') {
+        e.preventDefault();
+        this.triggerSmack('pan');
+      } else if (e.code === 'Digit3') {
+        e.preventDefault();
+        this.triggerSmack('swatter');
+      } else if (e.code === 'Digit4') {
+        e.preventDefault();
+        this.triggerSmack('mallet');
       } else if (e.code === 'KeyT') {
         e.preventDefault();
         this.pingMissionTarget();

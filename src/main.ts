@@ -49,9 +49,22 @@ const btnHorn = document.getElementById('btn-horn')!;
 const btnPoster = document.getElementById('btn-poster')!;
 const btnSpawnCrew = document.getElementById('btn-spawn-crew')!;
 const btnViral = document.getElementById('btn-viral')!;
+const btnHideUi = document.getElementById('btn-hide-ui')!;
+const btnFullscreen = document.getElementById('btn-fullscreen')!;
 const btnReset = document.getElementById('btn-reset')!;
 const btnMute = document.getElementById('btn-mute')!;
 const smackButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-smack]'));
+
+const studioRail = document.getElementById('studio-rail')!;
+const railToggleUi = document.getElementById('rail-toggle-ui')!;
+const railFullscreen = document.getElementById('rail-fullscreen')!;
+const railExitViral = document.getElementById('rail-exit-viral')!;
+const railToggleBubbles = document.getElementById('rail-toggle-bubbles')!;
+const railSmackButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-rail-smack]'));
+const railHorn = document.getElementById('rail-horn')!;
+const railRain = document.getElementById('rail-rain')!;
+const railMega = document.getElementById('rail-mega')!;
+const railPoster = document.getElementById('rail-poster')!;
 
 const posterModal = document.getElementById('poster-modal')!;
 const posterCanvas = document.getElementById('poster-canvas') as HTMLCanvasElement;
@@ -84,6 +97,71 @@ const btnRunLiveApi = document.getElementById('btn-run-live-api') as HTMLButtonE
 const apiStatus = document.getElementById('api-status')!;
 
 let apiMode: 'text' | 'image' = 'text';
+let uiHidden = false;
+let bubblesHidden = false;
+
+function getFullscreenElement(): Element | null {
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  return document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+function syncStudioControls() {
+  const isFull = Boolean(getFullscreenElement());
+  const isViral = engine.viralMode;
+
+  app.classList.toggle('ui-hidden', uiHidden);
+  app.classList.toggle('bubbles-hidden', bubblesHidden);
+
+  btnHideUi.classList.toggle('active', uiHidden);
+  btnHideUi.textContent = uiHidden ? '👁️ Show UI' : '👁️ Hide UI';
+
+  btnFullscreen.classList.toggle('active', isFull);
+  btnFullscreen.textContent = isFull ? '⛶ Exit' : '⛶ Full';
+
+  railToggleUi.textContent = uiHidden ? '👁️ Show UI [H]' : '👁️ Hide UI [H]';
+  railToggleUi.classList.toggle('rail-primary', uiHidden);
+  railFullscreen.textContent = isFull ? '⛶ Exit Full' : '⛶ Fullscreen';
+  railFullscreen.classList.toggle('active', isFull);
+  railToggleBubbles.textContent = bubblesHidden ? '💬 Bubbles: OFF' : '💬 Bubbles: ON';
+  railToggleBubbles.classList.toggle('active', !bubblesHidden);
+
+  // Show the off-canvas Studio Rail whenever in 9:16 portrait mode OR when UI is hidden
+  studioRail.classList.toggle('hidden', !isViral && !uiHidden);
+}
+
+function setUiHidden(hidden: boolean) {
+  uiHidden = hidden;
+  bubblesHidden = hidden;
+  if (uiHidden) {
+    assetDrawer.classList.add('hidden');
+  }
+  syncStudioControls();
+  requestAnimationFrame(() => engine.onResize());
+  setTimeout(() => engine.onResize(), 80);
+}
+
+async function toggleFullscreen() {
+  const docEl = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  const doc = document as Document & {
+    webkitExitFullscreen?: () => Promise<void> | void;
+  };
+  try {
+    if (!getFullscreenElement()) {
+      if (docEl.requestFullscreen) await docEl.requestFullscreen();
+      else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
+    } else {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+    }
+  } catch {
+    // Ignore browser fullscreen permission errors cleanly
+  } finally {
+    syncStudioControls();
+    setTimeout(() => engine.onResize(), 120);
+  }
+}
 
 async function showWantedPoster(data: WantedPosterData) {
   await renderWantedPoster(posterCanvas, data);
@@ -251,8 +329,69 @@ btnViral.addEventListener('click', () => {
   const next = !engine.viralMode;
   app.classList.toggle('viral-9-16', next);
   engine.setViralMode(next);
-  setTimeout(() => engine.onResize(), 260);
+  syncStudioControls();
+  requestAnimationFrame(() => engine.onResize());
+  setTimeout(() => engine.onResize(), 270);
 });
+
+btnHideUi.addEventListener('click', () => setUiHidden(!uiHidden));
+btnFullscreen.addEventListener('click', () => toggleFullscreen());
+
+railToggleUi.addEventListener('click', () => setUiHidden(!uiHidden));
+railFullscreen.addEventListener('click', () => toggleFullscreen());
+railExitViral.addEventListener('click', () => {
+  if (engine.viralMode) {
+    app.classList.remove('viral-9-16');
+    engine.setViralMode(false);
+    syncStudioControls();
+    requestAnimationFrame(() => engine.onResize());
+    setTimeout(() => engine.onResize(), 270);
+  }
+});
+railToggleBubbles.addEventListener('click', () => {
+  bubblesHidden = !bubblesHidden;
+  syncStudioControls();
+});
+
+for (const btn of railSmackButtons) {
+  btn.addEventListener('click', () => {
+    const tool = btn.dataset.railSmack as SmackToolType;
+    engine.triggerSmack(tool);
+  });
+}
+railHorn.addEventListener('click', () => engine.triggerChaosHorn());
+railRain.addEventListener('click', () => btnLootRain.click());
+railMega.addEventListener('click', () => engine.activateGiantMode());
+railPoster.addEventListener('click', () => {
+  showWantedPoster(engine.captureWantedPosterData());
+});
+
+document.addEventListener('fullscreenchange', () => {
+  syncStudioControls();
+  requestAnimationFrame(() => engine.onResize());
+  setTimeout(() => engine.onResize(), 160);
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  syncStudioControls();
+  requestAnimationFrame(() => engine.onResize());
+  setTimeout(() => engine.onResize(), 160);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    e.target instanceof HTMLSelectElement
+  ) {
+    return;
+  }
+  if (e.code === 'KeyH') {
+    e.preventDefault();
+    setUiHidden(!uiHidden);
+  }
+});
+
+syncStudioControls();
 
 // Drawer Tabs
 document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
