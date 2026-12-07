@@ -159,6 +159,19 @@ class HeistAudio {
     this.tone(523, 784, 0.18, 'triangle', 0.08, 0.1);
     this.tone(784, 1046, 0.24, 'sine', 0.09, 0.2);
   }
+
+  playMissionComplete() {
+    this.tone(587, 587, 0.09, 'triangle', 0.1);
+    this.tone(740, 740, 0.09, 'triangle', 0.1, 0.08);
+    this.tone(880, 1174, 0.24, 'sine', 0.11, 0.16);
+  }
+
+  playContractJackpot() {
+    const notes = [523, 659, 784, 1046, 1318];
+    notes.forEach((n, idx) => {
+      this.tone(n, n * 1.02, idx === notes.length - 1 ? 0.34 : 0.12, 'triangle', 0.11, idx * 0.085);
+    });
+  }
 }
 
 export const audio = new HeistAudio();

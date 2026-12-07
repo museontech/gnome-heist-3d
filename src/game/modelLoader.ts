@@ -26,7 +26,7 @@ function prepareMesh(root: THREE.Object3D, targetHeight: number): { wrapper: THR
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats) {
         if (mat && 'envMapIntensity' in mat) {
-          (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.85;
+          (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.55;
         }
       }
     }

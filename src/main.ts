@@ -28,6 +28,18 @@ const alertBanner = document.getElementById('alert-banner')!;
 const actionPrompt = document.getElementById('action-prompt') as HTMLButtonElement;
 const activeCharName = document.getElementById('active-char-name')!;
 
+const missionCard = document.getElementById('mission-card')!;
+const missionKicker = document.getElementById('mission-kicker')!;
+const missionJackpot = document.getElementById('mission-jackpot')!;
+const missionActiveRow = document.getElementById('mission-active-row')!;
+const missionCompassArrow = document.getElementById('mission-compass-arrow')!;
+const missionDist = document.getElementById('mission-dist')!;
+const missionTargetName = document.getElementById('mission-target-name')!;
+const missionClue = document.getElementById('mission-clue')!;
+const missionStepsEl = document.getElementById('mission-steps')!;
+const btnLocateTarget = document.getElementById('btn-locate-target')!;
+const btnRerollTarget = document.getElementById('btn-reroll-target')!;
+
 const btnOpenLab = document.getElementById('btn-open-lab')!;
 const btnCloseLab = document.getElementById('btn-close-lab')!;
 const assetDrawer = document.getElementById('asset-drawer')!;
@@ -97,6 +109,32 @@ function renderHud(snap: HudSnapshot) {
     btn.classList.toggle('active', btn.dataset.smack === snap.smackTool);
   }
 
+  // Render Designated-Target Heist Contract Card
+  const c = snap.contract;
+  const doneCount = c.steps.filter((s) => s.completed).length;
+  missionCard.classList.toggle('deliver-mode', c.carryingTarget);
+  missionKicker.textContent = `🎯 CONTRACT #${Math.max(1, c.contractNumber)} · ${doneCount}/${c.steps.length}`;
+  missionJackpot.textContent = `+$${c.completionJackpot.toLocaleString()} JACKPOT`;
+  missionCompassArrow.style.transform = `rotate(${c.compassAngleDeg}deg)`;
+  missionDist.textContent = c.activeTargetName ? `${c.distanceMeters.toFixed(1)}m` : 'DONE';
+  missionTargetName.textContent = c.carryingTarget
+    ? `🏃 DELIVER ${c.activeEmoji} ${c.activeTargetName}`
+    : c.activeTargetName
+    ? `${c.activeEmoji} Steal ${c.activeTargetName}`
+    : '🏆 All Targets Cleared!';
+  missionClue.textContent = c.activeClue;
+
+  missionStepsEl.innerHTML = c.steps
+    .map((s, idx) => {
+      const cls = s.completed ? 'done' : idx === c.activeIndex ? 'active' : '';
+      const mark = s.completed ? '✅' : idx === c.activeIndex ? '🎯' : '⬜';
+      return `<div class="mission-step ${cls}">
+        <span>${mark} ${s.emoji} ${s.name}</span>
+        <span class="mission-step-bonus">+$${s.bonus}</span>
+      </div>`;
+    })
+    .join('');
+
   if (snap.alertText) {
     alertBanner.textContent = snap.alertText;
     alertBanner.classList.remove('hidden');
@@ -162,6 +200,9 @@ actionPrompt.addEventListener('click', () => {
 // Top-right toolbar
 btnOpenLab.addEventListener('click', () => assetDrawer.classList.toggle('hidden'));
 btnCloseLab.addEventListener('click', () => assetDrawer.classList.add('hidden'));
+btnLocateTarget.addEventListener('click', () => engine.pingMissionTarget());
+missionActiveRow.addEventListener('click', () => engine.pingMissionTarget());
+btnRerollTarget.addEventListener('click', () => engine.rerollMissionTarget());
 
 for (const btn of smackButtons) {
   btn.addEventListener('click', () => {

@@ -82,9 +82,37 @@ export interface ProceduralBoneRig {
   restHipsY: number;
 }
 
+export interface HeistMissionStep {
+  lootId: string;
+  name: string;
+  emoji: string;
+  clue: string;
+  bonus: number;
+  completed: boolean;
+}
+
+export interface HeistContractSnapshot {
+  contractNumber: number;
+  title: string;
+  steps: HeistMissionStep[];
+  activeIndex: number;
+  activeLootId: string | null;
+  activeTargetName: string | null;
+  activeEmoji: string;
+  activeClue: string;
+  activeBonus: number;
+  carryingTarget: boolean;
+  distanceMeters: number;
+  compassAngleDeg: number;
+  completionJackpot: number;
+  contractsCompleted: number;
+}
+
 export interface LootItem {
   id: string;
   name: string;
+  emoji: string;
+  clue: string;
   value: number;
   weight: number;
   mesh: THREE.Object3D;
@@ -184,6 +212,7 @@ export interface HudSnapshot {
   biggestLootName: string;
   biggestLootValue: number;
   customLootCount: number;
+  contract: HeistContractSnapshot;
   viralMode: boolean;
   muted: boolean;
 }
@@ -196,6 +225,7 @@ export interface WantedPosterData {
   biggestLootName: string;
   biggestLootValue: number;
   pancakesSurvived: number;
+  contractsCompleted: number;
   mugshotDataUrl: string;
 }
 

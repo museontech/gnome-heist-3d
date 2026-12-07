@@ -16,6 +16,8 @@ import {
 } from './modelLoader';
 import {
   GnomeAgent,
+  HeistContractSnapshot,
+  HeistMissionStep,
   HudSnapshot,
   KnockProp,
   LootItem,
@@ -62,8 +64,8 @@ const GNOME_QUIPS_CUSTOM = [
 ];
 
 const CREW_NAMES = ['Pip', 'Bramble', 'Crumb', 'Nugget', 'Sprout', 'Gizmo', 'Mochi', 'Pickles'];
-const CREW_HATS = [0x3a86ff, 0x2ec4b6, 0x9b5de5, 0xfb8500, 0xff006e, 0x8ac926, 0xffbe0b];
-const CREW_TUNICS = [0x1d3557, 0x2d6a4f, 0x5a189a, 0x9c6644, 0x7209b7, 0x386641, 0x3d405b];
+const CREW_HATS = [0x3b6fa6, 0x2f8a80, 0x7a4ea3, 0xc76d22, 0xb83363, 0x628c2b, 0xc49526];
+const CREW_TUNICS = [0x243b57, 0x2c5742, 0x4f2978, 0x7d5336, 0x61287d, 0x35573c, 0x3b3f57];
 
 const _tmpEuler = new THREE.Euler();
 const _tmpQuat = new THREE.Quaternion();
@@ -103,6 +105,16 @@ export class HeistEngine {
   private biggestLootName = 'Nothing Yet!';
   private biggestLootValue = 0;
   private posterShownForClear = false;
+
+  // Designated-Target Heist Contract System!
+  private contractNumber = 0;
+  private contractsCompleted = 0;
+  private contractTitle = 'OFFICE HEIST ORDER';
+  private contractSteps: HeistMissionStep[] = [];
+  private contractJackpot = 2000;
+  private missionBeacon!: THREE.Group;
+  private missionBeaconRing!: THREE.Mesh;
+  private missionArrowMat!: THREE.MeshStandardMaterial;
 
   // World colliders & animated room objects
   private platforms: PlatformBox[] = [];
@@ -164,8 +176,8 @@ export class HeistEngine {
   public viralMode = false;
 
   // Banner alert
-  private alertText = 'PRESS [E] TO GRAB LOOT OR BUDDIES · [F] YEET · [R] SWITCH GIANT SMACKER!';
-  private alertTimer = 6.5;
+  private alertText = '🎯 CHECK YOUR HEIST CONTRACT (TOP-LEFT) · FIND & STEAL THE GOLDEN TARGET · [T] LOCATE!';
+  private alertTimer = 6.8;
 
   // Input state (physical e.code so IME never breaks controls)
   private codes = new Set<string>();
@@ -189,8 +201,8 @@ export class HeistEngine {
     this.onPosterTrigger = onPosterTrigger;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xefe5d6);
-    this.scene.fog = new THREE.Fog(0xefe5d6, 28, 56);
+    this.scene.background = new THREE.Color(0xdad0c0);
+    this.scene.fog = new THREE.Fog(0xdad0c0, 28, 58);
 
     this.camera = new THREE.PerspectiveCamera(
       52,
@@ -209,12 +221,13 @@ export class HeistEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.86;
     container.appendChild(this.renderer.domElement);
 
-    // Subtle procedural studio IBL so gold, chrome, ceramic & imported PBR GLB models gleam!
+    // Balanced studio IBL (gentle intensity so scene stays rich & cozy, never overexposed!)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.35;
     pmrem.dispose();
 
     this.setupLights();
@@ -290,17 +303,56 @@ export class HeistEngine {
     this.smackWarnRing.visible = false;
     this.scene.add(this.smackWarnRing);
 
+    // Floating 3D Golden Target Beacon Arrow + Surface Ring for Designated Heist Mission!
+    this.missionBeacon = new THREE.Group();
+    this.missionArrowMat = new THREE.MeshStandardMaterial({
+      color: 0xf4c430,
+      roughness: 0.25,
+      metalness: 0.65,
+      emissive: 0xd99100,
+      emissiveIntensity: 0.45,
+    });
+    const arrowCone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.56, 6), this.missionArrowMat);
+    arrowCone.rotation.x = Math.PI;
+    arrowCone.position.y = 0.28;
+    const arrowStem = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.42, 8), this.missionArrowMat);
+    arrowStem.position.y = 0.72;
+    const arrowHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.045, 8, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    arrowHalo.rotation.x = Math.PI / 2;
+    arrowHalo.position.y = 0.55;
+    this.missionBeacon.add(arrowCone, arrowStem, arrowHalo);
+    this.missionBeacon.visible = false;
+    this.scene.add(this.missionBeacon);
+
+    this.missionBeaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.32, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+      })
+    );
+    this.missionBeaconRing.rotation.x = -Math.PI / 2;
+    this.missionBeaconRing.visible = false;
+    this.scene.add(this.missionBeaconRing);
+
     this.spawnInitialLoot();
     this.spawnInitialCrew();
+    this.generateNextContract(true);
     this.bindInput();
     this.emitHud();
   }
 
   private setupLights() {
-    const hemi = new THREE.HemisphereLight(0xfff9ec, 0xc39c74, 0.85);
+    // Cozy balanced late-afternoon Pixar lighting — rich shadow contrast & zero overexposure!
+    const hemi = new THREE.HemisphereLight(0xf3e7d5, 0x6b5442, 0.48);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff2d6, 1.38);
+    const sun = new THREE.DirectionalLight(0xffe6bf, 1.08);
     sun.position.set(8.5, 16.5, 10.5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -315,17 +367,17 @@ export class HeistEngine {
     sun.shadow.normalBias = 0.025;
     this.scene.add(sun);
 
-    const fill = new THREE.DirectionalLight(0xa5d8ff, 0.42);
+    const fill = new THREE.DirectionalLight(0x8bb4d9, 0.24);
     fill.position.set(-12, 8, -8);
     this.scene.add(fill);
 
     // Warm cozy glow under the desk lamp
-    const deskLampLight = new THREE.PointLight(0xffd28a, 1.25, 12, 1.6);
+    const deskLampLight = new THREE.PointLight(0xffbd6b, 0.85, 11, 1.7);
     deskLampLight.position.set(0.8, 4.6, -8.5);
     this.scene.add(deskLampLight);
 
     // Subtle green shimmer from the Escape Gnome-Hole
-    const portalLight = new THREE.PointLight(0x52ff9a, 0.9, 9, 1.8);
+    const portalLight = new THREE.PointLight(0x45d688, 0.55, 8.5, 1.8);
     portalLight.position.set(-11.8, 1.4, -2.5);
     this.scene.add(portalLight);
   }
@@ -333,23 +385,115 @@ export class HeistEngine {
   private spawnInitialLoot() {
     const specs = [
       // Right near player spawn (cleanly separated from footstool & coffee table!)
-      { kind: 'cactus', name: 'Desk Cactus Pot', value: 300, weight: 0.8, x: -4.0, y: 0, z: 3.4 },
-      { kind: 'donuts', name: 'Giant Pink Donut Box', value: 350, weight: 0.8, x: -0.6, y: 1.35, z: 1.8 },
-      { kind: 'lobster', name: 'Golden Lobster Statue', value: 1200, weight: 1.25, x: 1.6, y: 1.35, z: 1.4 },
+      {
+        kind: 'cactus',
+        name: 'Desk Cactus Pot',
+        emoji: '🌵',
+        clue: 'Sitting right on the rug edge near your starting spot!',
+        value: 300,
+        weight: 0.8,
+        x: -4.0,
+        y: 0,
+        z: 3.4,
+      },
+      {
+        kind: 'donuts',
+        name: 'Giant Pink Donut Box',
+        emoji: '🍩',
+        clue: 'Perched on the walnut Coffee Table — hop up via the footstool!',
+        value: 350,
+        weight: 0.8,
+        x: -0.6,
+        y: 1.35,
+        z: 1.8,
+      },
+      {
+        kind: 'lobster',
+        name: 'Golden Lobster Statue',
+        emoji: '🦞',
+        clue: 'Showing off on top of the center Coffee Table!',
+        value: 1200,
+        weight: 1.25,
+        x: 1.6,
+        y: 1.35,
+        z: 1.4,
+      },
       // On Coworker Desk (y = 2.6, cleanly clear of monitor & lamp!)
-      { kind: 'toaster', name: 'Chrome Pop-Up Toaster', value: 550, weight: 1.05, x: -5.6, y: 2.6, z: -6.8 },
-      { kind: 'keyboard', name: 'RGB Mechanical Keyboard', value: 850, weight: 0.95, x: -3.1, y: 2.6, z: -6.5 },
-      { kind: 'mug', name: "Boss's #1 Coffee Mug", value: 650, weight: 0.85, x: 0.4, y: 2.6, z: -6.9 },
+      {
+        kind: 'toaster',
+        name: 'Chrome Pop-Up Toaster',
+        emoji: '🍞',
+        clue: 'High up on the Coworker Desk — climb Book Stairs or Bounce Pad!',
+        value: 550,
+        weight: 1.05,
+        x: -5.6,
+        y: 2.6,
+        z: -6.8,
+      },
+      {
+        kind: 'keyboard',
+        name: 'RGB Mechanical Keyboard',
+        emoji: '⌨️',
+        clue: 'Right in front of the Boss Monitor up on the Coworker Desk!',
+        value: 850,
+        weight: 0.95,
+        x: -3.1,
+        y: 2.6,
+        z: -6.5,
+      },
+      {
+        kind: 'mug',
+        name: "Boss's #1 Coffee Mug",
+        emoji: '☕',
+        clue: 'Beside the glowing Desk Lamp on the right side of the Desk!',
+        value: 650,
+        weight: 0.85,
+        x: 0.4,
+        y: 2.6,
+        z: -6.9,
+      },
       // On Giant Sofa / Box / Floor
-      { kind: 'console', name: 'Retro Pocket Console', value: 500, weight: 0.85, x: 8.6, y: 1.44, z: 0.4 },
-      { kind: 'lucky_cat', name: 'Giant Lucky Cat', value: 950, weight: 1.15, x: -9.4, y: 1.6, z: 3.6 },
-      { kind: 'safe', name: 'Heavy Mini Gold Safe', value: 1500, weight: 1.45, x: 5.2, y: 0, z: -3.8 },
+      {
+        kind: 'console',
+        name: 'Retro Pocket Console',
+        emoji: '🎮',
+        clue: 'Hidden on the blue Giant Sofa cushions — bounce up with the pad!',
+        value: 500,
+        weight: 0.85,
+        x: 8.6,
+        y: 1.44,
+        z: 0.4,
+      },
+      {
+        kind: 'lucky_cat',
+        name: 'Giant Lucky Cat',
+        emoji: '🐱',
+        clue: 'Sitting atop the tall Cardboard Box on the left side!',
+        value: 950,
+        weight: 1.15,
+        x: -9.4,
+        y: 1.6,
+        z: 3.6,
+      },
+      {
+        kind: 'safe',
+        name: 'Heavy Mini Gold Safe',
+        emoji: '🔐',
+        clue: 'Guarded by the Angry Roomba near the wooden Bookshelf!',
+        value: 1500,
+        weight: 1.45,
+        x: 5.2,
+        y: 0,
+        z: -3.8,
+      },
     ];
 
     for (const s of specs) {
       const built = buildBuiltinLootMesh(s.kind);
       this.registerLoot(built.mesh, {
         name: s.name,
+        emoji: s.emoji,
+        clue: s.clue,
         value: s.value,
         weight: s.weight,
         radius: built.radius,
@@ -365,6 +509,8 @@ export class HeistEngine {
     const megaPos = new THREE.Vector3(1.5, 0, 6.2);
     const megaItem = this.registerLoot(megaChair.mesh, {
       name: 'Boss Leather Gaming Throne',
+      emoji: '👑',
+      clue: 'Near the front rug — press [E] to rally 3 Gnomes for a Team Lift!',
       value: 5000,
       weight: 2.2,
       radius: megaChair.radius,
@@ -396,6 +542,8 @@ export class HeistEngine {
     mesh: THREE.Object3D,
     opts: {
       name: string;
+      emoji?: string;
+      clue?: string;
       value: number;
       weight: number;
       radius: number;
@@ -427,6 +575,8 @@ export class HeistEngine {
     const item: LootItem = {
       id: `loot_${Math.random().toString(36).slice(2, 8)}`,
       name: opts.name,
+      emoji: opts.emoji ?? (opts.isCustom3D ? '✨' : '📦'),
+      clue: opts.clue ?? 'Fresh custom 3D target dropped into the room — snatch it!',
       value: opts.value,
       weight: opts.weight,
       mesh,
@@ -784,6 +934,7 @@ export class HeistEngine {
       biggestLootName: this.biggestLootName,
       biggestLootValue: this.biggestLootValue,
       pancakesSurvived: this.pancakesSurvived,
+      contractsCompleted: this.contractsCompleted,
       mugshotDataUrl,
     };
   }
@@ -902,6 +1053,10 @@ export class HeistEngine {
     if (aiBuddy) {
       aiBuddy.bubbleText = GNOME_QUIPS_CUSTOM[Math.floor(Math.random() * GNOME_QUIPS_CUSTOM.length)];
       aiBuddy.bubbleTimer = 3.6;
+    }
+
+    if (!this.getActiveMissionStep()) {
+      this.generateNextContract(true);
     }
 
     this.setAlert(`📦 3D TARGET DROPPED: ${item.name.toUpperCase()} ($${item.value})! PRESS [E] TO GRAB!`, 4.5);
@@ -1035,6 +1190,9 @@ export class HeistEngine {
     this.biggestLootValue = 0;
     this.pancakesSurvived = 0;
     this.posterShownForClear = false;
+    this.contractNumber = 0;
+    this.contractsCompleted = 0;
+    this.contractSteps = [];
     this.smackPhase = 'idle';
     for (const key of Object.keys(this.smackerMeshes) as SmackToolType[]) {
       this.smackerMeshes[key].visible = false;
@@ -1044,9 +1202,248 @@ export class HeistEngine {
     this.setMonitorPanic(false);
     this.noiseLevel = 0;
     this.spawnInitialLoot();
-    this.setAlert('ROOM RESTOCKED! PRESS [E] TO GRAB LOOT OR BUDDIES, [F] TO YEET!', 4.0);
+    this.generateNextContract(true);
+    this.setAlert('🎯 NEW HEIST CONTRACT ISSUED! FOLLOW THE GOLDEN BEACON & STEAL THE TARGET!', 4.2);
     audio.playSwap();
     this.emitHud();
+  }
+
+  // ===== DESIGNATED-TARGET HEIST CONTRACT MISSION SYSTEM =====
+
+  private getActiveMissionStep(): HeistMissionStep | null {
+    return this.contractSteps.find((s) => !s.completed) ?? null;
+  }
+
+  private generateNextContract(silent = false) {
+    const avail = this.loots.filter((l) => !l.stolen);
+    if (avail.length === 0) {
+      this.contractSteps = [];
+      return;
+    }
+
+    this.contractNumber += 1;
+    const titles = [
+      'ROOKIE SNATCH LIST',
+      'HIGH-SHELF DESK RAID',
+      'VIP GRAND THEFT ORDER',
+      'ULTIMATE OFFICE CLEANOUT',
+    ];
+    this.contractTitle = titles[(this.contractNumber - 1) % titles.length];
+
+    // Escalate targets: Easy Floor/Table -> Mid Guarded/Sofa -> High Desk / Custom 3D / Mega Throne!
+    const pickFrom = (pool: LootItem[], used: Set<string>): LootItem | null => {
+      const candidates = pool.filter((l) => !used.has(l.id));
+      if (candidates.length === 0) return null;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    };
+
+    const used = new Set<string>();
+    const chosen: LootItem[] = [];
+
+    const customPool = avail.filter((l) => l.isCustom3D);
+    const easyPool = avail.filter((l) => !l.isMegaCoop && !l.isCustom3D && l.mesh.position.y < 1.8 && l.value <= 950);
+    const midPool = avail.filter((l) => !l.isMegaCoop && !l.isCustom3D && l.value >= 550);
+    const hardPool = avail.filter((l) => l.mesh.position.y >= 2.0 || l.value >= 1200 || l.isMegaCoop);
+
+    // Step 1: Accessible warm-up target (or Custom 3D if dropped!)
+    const s1 = pickFrom(customPool, used) ?? pickFrom(easyPool, used) ?? pickFrom(avail, used);
+    if (s1) {
+      used.add(s1.id);
+      chosen.push(s1);
+    }
+
+    // Step 2: Mid-tier elevated or Roomba-guarded target
+    const s2 = pickFrom(midPool, used) ?? pickFrom(avail.filter((l) => !l.isMegaCoop), used) ?? pickFrom(avail, used);
+    if (s2) {
+      used.add(s2.id);
+      chosen.push(s2);
+    }
+
+    // Step 3: High-value Desk / Safe / $5,000 Gaming Throne finale!
+    const s3 = pickFrom(hardPool, used) ?? pickFrom(avail, used);
+    if (s3) {
+      used.add(s3.id);
+      chosen.push(s3);
+    }
+
+    const bonuses = [500, 800, 1200];
+    this.contractJackpot = 1500 + this.contractNumber * 500;
+    this.contractSteps = chosen.map((item, idx) => ({
+      lootId: item.id,
+      name: item.name,
+      emoji: item.emoji,
+      clue: item.clue,
+      bonus: item.isMegaCoop ? 1500 : bonuses[idx] ?? 800,
+      completed: false,
+    }));
+
+    if (!silent && chosen.length > 0) {
+      this.setAlert(
+        `🎯 CONTRACT #${this.contractNumber}: STEAL ${chosen[0].emoji} ${chosen[0].name.toUpperCase()} FIRST!`,
+        4.2
+      );
+    }
+  }
+
+  /**
+   * [T] or Click Contract Card: Pan camera briefly to show where the current mission target is hiding!
+   */
+  public pingMissionTarget() {
+    const step = this.getActiveMissionStep();
+    if (!step) {
+      this.generateNextContract(false);
+      this.emitHud();
+      return;
+    }
+    const targetLoot = this.loots.find((l) => l.id === step.lootId && !l.stolen);
+    const p = this.getPlayer();
+    const carryingTarget = Boolean(
+      p && targetLoot && (p.carryingLootId === targetLoot.id || p.coopMegaLootId === targetLoot.id)
+    );
+
+    if (carryingTarget) {
+      this.cinematicFocus.set(this.portalPos.x + 0.6, 1.4, this.portalPos.z);
+      this.cinematicTimer = 1.4;
+      this.spawnBurst(this.portalPos.clone().add(new THREE.Vector3(0.5, 1.2, 0)), 0x4ade80, 14);
+      this.setAlert(`🏃 DELIVER ${step.emoji} ${step.name.toUpperCase()} TO THE GREEN LOOT EXIT!`, 3.0);
+    } else if (targetLoot) {
+      this.cinematicFocus.set(targetLoot.mesh.position.x, targetLoot.mesh.position.y + 1.0, targetLoot.mesh.position.z);
+      this.cinematicTimer = 1.5;
+      this.spawnBurst(targetLoot.mesh.position.clone().add(new THREE.Vector3(0, targetLoot.height + 0.5, 0)), 0xfbbf24, 16);
+      this.setAlert(`🔍 LOCATED: ${step.emoji} ${step.name.toUpperCase()} — ${step.clue}`, 3.8);
+    }
+    audio.playSwap();
+    this.emitHud();
+  }
+
+  /**
+   * Reroll the current active mission target to a different un-stolen item in the room
+   */
+  public rerollMissionTarget() {
+    const stepIdx = this.contractSteps.findIndex((s) => !s.completed);
+    if (stepIdx < 0) {
+      this.generateNextContract(false);
+      this.emitHud();
+      return;
+    }
+    const existingIds = new Set(this.contractSteps.map((s) => s.lootId));
+    const candidates = this.loots.filter((l) => !l.stolen && !existingIds.has(l.id));
+    if (candidates.length === 0) {
+      this.setAlert('🎯 NO OTHER TARGETS LEFT TO SWAP — GO GRAB THIS ONE!', 2.5);
+      this.emitHud();
+      return;
+    }
+    // Prefer custom 3D loot if user dropped one!
+    const nextLoot =
+      candidates.find((l) => l.isCustom3D) ?? candidates[Math.floor(Math.random() * candidates.length)];
+    this.contractSteps[stepIdx] = {
+      lootId: nextLoot.id,
+      name: nextLoot.name,
+      emoji: nextLoot.emoji,
+      clue: nextLoot.clue,
+      bonus: nextLoot.isCustom3D ? 1000 : this.contractSteps[stepIdx].bonus,
+      completed: false,
+    };
+    this.pingMissionTarget();
+  }
+
+  private updateMissionBeacon(dt: number) {
+    const step = this.getActiveMissionStep();
+    const targetLoot = step ? this.loots.find((l) => l.id === step.lootId && !l.stolen) ?? null : null;
+    if (!step || !targetLoot) {
+      this.missionBeacon.visible = false;
+      this.missionBeaconRing.visible = false;
+      return;
+    }
+
+    const p = this.getPlayer();
+    const carryingTarget = Boolean(
+      p && (p.carryingLootId === targetLoot.id || p.coopMegaLootId === targetLoot.id)
+    );
+
+    this.missionBeacon.visible = true;
+    this.missionBeacon.rotation.y += dt * 2.4;
+
+    if (carryingTarget) {
+      // Guide player straight to the Escape Gnome-Hole!
+      this.missionArrowMat.color.setHex(0x4ade80);
+      this.missionArrowMat.emissive.setHex(0x16a34a);
+      this.missionBeacon.position.set(
+        this.portalPos.x + 0.65,
+        2.55 + Math.sin(this.time * 5.2) * 0.24,
+        this.portalPos.z
+      );
+      this.missionBeaconRing.visible = false;
+    } else {
+      // Hover above the designated target loot!
+      this.missionArrowMat.color.setHex(0xf4c430);
+      this.missionArrowMat.emissive.setHex(0xd99100);
+      const bob = Math.sin(this.time * 4.4) * 0.2;
+      this.missionBeacon.position.set(
+        targetLoot.mesh.position.x,
+        targetLoot.mesh.position.y + targetLoot.height + 0.72 + bob,
+        targetLoot.mesh.position.z
+      );
+      this.missionBeaconRing.visible = !targetLoot.carrierId;
+      this.missionBeaconRing.position.set(
+        targetLoot.mesh.position.x,
+        targetLoot.mesh.position.y + 0.055,
+        targetLoot.mesh.position.z
+      );
+      const rs = 1 + Math.sin(this.time * 5.5) * 0.12;
+      this.missionBeaconRing.scale.set(rs, rs, 1);
+    }
+  }
+
+  private buildContractSnapshot(): HeistContractSnapshot {
+    const p = this.getPlayer();
+    const activeIndex = this.contractSteps.findIndex((s) => !s.completed);
+    const activeStep = activeIndex >= 0 ? this.contractSteps[activeIndex] : null;
+    const targetLoot = activeStep
+      ? this.loots.find((l) => l.id === activeStep.lootId && !l.stolen) ?? null
+      : null;
+
+    const carryingTarget = Boolean(
+      p && targetLoot && (p.carryingLootId === targetLoot.id || p.coopMegaLootId === targetLoot.id)
+    );
+
+    let distanceMeters = 0;
+    let compassAngleDeg = 0;
+    if (p && targetLoot) {
+      const destX = carryingTarget ? this.portalPos.x + 0.6 : targetLoot.mesh.position.x;
+      const destZ = carryingTarget ? this.portalPos.z : targetLoot.mesh.position.z;
+      const dx = destX - p.pos.x;
+      const dz = destZ - p.pos.z;
+      distanceMeters = Math.round(Math.hypot(dx, dz) * 10) / 10;
+
+      // Project world direction into camera screen space (0° = UP / forward, +90° = RIGHT)
+      const camForwardX = -Math.sin(this.camYaw);
+      const camForwardZ = -Math.cos(this.camYaw);
+      const camRightX = Math.cos(this.camYaw);
+      const camRightZ = -Math.sin(this.camYaw);
+      const forwardDot = dx * camForwardX + dz * camForwardZ;
+      const rightDot = dx * camRightX + dz * camRightZ;
+      compassAngleDeg = Math.round((Math.atan2(rightDot, forwardDot) * 180) / Math.PI);
+    }
+
+    return {
+      contractNumber: this.contractNumber,
+      title: this.contractTitle,
+      steps: this.contractSteps.map((s) => ({ ...s })),
+      activeIndex,
+      activeLootId: activeStep?.lootId ?? null,
+      activeTargetName: activeStep?.name ?? null,
+      activeEmoji: activeStep?.emoji ?? '🏆',
+      activeClue: carryingTarget
+        ? 'Target in hand! Sprint or [F] Yeet into the green LOOT EXIT!'
+        : activeStep?.clue ?? 'All contracts cleared — drop custom 3D loot or restock!',
+      activeBonus: activeStep?.bonus ?? 0,
+      carryingTarget,
+      distanceMeters,
+      compassAngleDeg,
+      completionJackpot: this.contractJackpot,
+      contractsCompleted: this.contractsCompleted,
+    };
   }
 
   public setAlert(msg: string, duration = 3.5) {
@@ -1081,6 +1478,9 @@ export class HeistEngine {
       } else if (e.code === 'KeyR') {
         e.preventDefault();
         this.cycleSmackTool();
+      } else if (e.code === 'KeyT') {
+        e.preventDefault();
+        this.pingMissionTarget();
       }
     });
 
@@ -1410,10 +1810,13 @@ export class HeistEngine {
   }
 
   private findNearestFloorOrPriorityLoot(pos: THREE.Vector3, allowElevated: boolean): LootItem | null {
+    const protectedId = this.getActiveMissionStep()?.lootId ?? null;
     let best: LootItem | null = null;
     let bestScore = Infinity;
     for (const l of this.loots) {
       if (l.stolen || l.carrierId || l.isMegaCoop) continue;
+      // Let the player hunt & steal their active designated contract target themselves!
+      if (protectedId && l.id === protectedId) continue;
       if (!allowElevated && l.mesh.position.y > 0.6 && !l.priority) continue;
       const d = pos.distanceTo(l.mesh.position);
       const score = l.priority ? d * 0.25 : d;
@@ -1662,6 +2065,7 @@ export class HeistEngine {
     this.updateLoots(dt);
     this.updateKnockProps(dt);
     this.updateGrabHalo();
+    this.updateMissionBeacon(dt);
     this.updateEffects(dt);
     this.updateCamera(dt);
     this.updateSpeechBubbles();
@@ -2679,6 +3083,43 @@ export class HeistEngine {
     byGnome.bubbleTimer = 2.6;
     audio.playScore();
 
+    // Check Designated-Target Heist Contract progression!
+    const matchedStep = this.contractSteps.find((s) => !s.completed && s.lootId === loot.id);
+    if (matchedStep) {
+      matchedStep.completed = true;
+      this.cash += matchedStep.bonus;
+      this.chaosScore += 250;
+      this.spawnBurst(this.portalPos.clone().add(new THREE.Vector3(0.5, 1.8, 0)), 0xfbbf24, 24);
+      const nextStep = this.getActiveMissionStep();
+      if (!nextStep) {
+        // Entire 3-Target Heist Contract Cleared!!
+        this.contractsCompleted += 1;
+        this.cash += this.contractJackpot;
+        this.chaosScore += 600;
+        audio.playContractJackpot();
+        const clearedNum = this.contractNumber;
+        const jackpot = this.contractJackpot;
+        this.generateNextContract(true);
+        const freshNext = this.getActiveMissionStep();
+        this.setAlert(
+          freshNext
+            ? `🏆 CONTRACT #${clearedNum} CLEARED (+$${jackpot.toLocaleString()} JACKPOT)! NEXT: ${freshNext.emoji} ${freshNext.name.toUpperCase()}!`
+            : `🏆 CONTRACT #${clearedNum} CLEARED (+$${jackpot.toLocaleString()} JACKPOT)!! ROOM WIPED CLEAN!`,
+          5.0
+        );
+        byGnome.bubbleText = `CONTRACT CLEARED!! +$${jackpot.toLocaleString()} 🏆`;
+        byGnome.bubbleTimer = 3.2;
+      } else {
+        audio.playMissionComplete();
+        this.setAlert(
+          `🎯 TARGET SECURED! ${matchedStep.emoji} ${matchedStep.name.toUpperCase()} (+$${matchedStep.bonus} BONUS) → NEXT: ${nextStep.emoji} ${nextStep.name.toUpperCase()}!`,
+          4.4
+        );
+        byGnome.bubbleText = `TARGET DONE! +$${matchedStep.bonus} 🎯`;
+        byGnome.bubbleTimer = 3.0;
+      }
+    }
+
     const remaining = this.loots.filter((x) => !x.stolen).length;
     if (remaining === 0 && !this.posterShownForClear && this.onPosterTrigger) {
       this.posterShownForClear = true;
@@ -2899,6 +3340,7 @@ export class HeistEngine {
       biggestLootName: this.biggestLootName,
       biggestLootValue: this.biggestLootValue,
       customLootCount: this.customLootCount,
+      contract: this.buildContractSnapshot(),
       viralMode: this.viralMode,
       muted: audio.muted,
     });

@@ -29,6 +29,33 @@
               <div class="noise-track"><div class="noise-fill" id="hud-noise-fill"></div></div>
             </div>
           </div>
+
+          <!-- Designated-Target Heist Contract Mission Card -->
+          <section class="mission-card" id="mission-card">
+            <div class="mission-head">
+              <div class="mission-title-wrap">
+                <span class="mission-kicker" id="mission-kicker">🎯 CONTRACT #1</span>
+                <span class="mission-jackpot" id="mission-jackpot">+$2,000 JACKPOT</span>
+              </div>
+              <div class="mission-actions">
+                <button class="mission-icon-btn" id="btn-locate-target" title="Focus camera on target [T]">🔍 [T]</button>
+                <button class="mission-icon-btn" id="btn-reroll-target" title="Swap to a different target item">🎲</button>
+              </div>
+            </div>
+
+            <div class="mission-active-row" id="mission-active-row">
+              <div class="mission-compass" title="Live direction & distance to target">
+                <span class="compass-arrow" id="mission-compass-arrow">▲</span>
+                <span class="compass-dist" id="mission-dist">0.0m</span>
+              </div>
+              <div class="mission-target-info">
+                <div class="mission-target-name" id="mission-target-name">🎯 Loading Target...</div>
+                <div class="mission-clue" id="mission-clue">Follow the golden beacon!</div>
+              </div>
+            </div>
+
+            <div class="mission-steps" id="mission-steps"></div>
+          </section>
         </header>
 
         <!-- Top-Right Action Bar -->
@@ -67,6 +94,7 @@
             <span><b>F</b> Yeet!</span>
             <span><b>Q</b> Chaos Horn</span>
             <span><b>R</b> Giant Smacker</span>
+            <span><b>T</b> Locate Target</span>
             <span><b>Drag</b> Orbit</span>
           </div>
         </div>

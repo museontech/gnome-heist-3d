@@ -116,7 +116,7 @@ export function renderWantedPoster(canvas: HTMLCanvasElement, data: WantedPoster
       const rows = [
         ['SUSPECT ALIAS:', data.characterName],
         ['BIGGEST HEIST:', `${data.biggestLootName} ($${data.biggestLootValue.toLocaleString()})`],
-        ['ITEMS STOLEN:', `${data.stolenCount} Oversized Office Props`],
+        ['HEIST RECORD:', `${data.stolenCount} Stolen · ${data.contractsCompleted} Contract(s) Cleared`],
         ['CHAOS & SMACKS:', `${data.chaosScore.toLocaleString()} Chaos · Smacked ${data.pancakesSurvived}x`],
       ];
 

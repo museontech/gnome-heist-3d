@@ -3,11 +3,17 @@ import { KnockProp, PlatformBox, SmackToolType, SolidCylinder } from './types';
 
 function m(
   color: number,
-  roughness = 0.55,
-  metalness = 0.08,
+  roughness = 0.62,
+  metalness = 0.06,
   extra?: THREE.MeshStandardMaterialParameters
 ): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness,
+    metalness,
+    envMapIntensity: metalness > 0.45 ? 0.85 : 0.36,
+    ...extra,
+  });
 }
 
 function addShadows<T extends THREE.Object3D>(obj: T): T {
@@ -20,12 +26,20 @@ function addShadows<T extends THREE.Object3D>(obj: T): T {
   return obj;
 }
 
+function shiftHex(hex: string, delta: number): string {
+  const clean = hex.replace('#', '');
+  const r = Math.max(0, Math.min(255, parseInt(clean.slice(0, 2), 16) + delta));
+  const g = Math.max(0, Math.min(255, parseInt(clean.slice(2, 4), 16) + delta));
+  const b = Math.max(0, Math.min(255, parseInt(clean.slice(4, 6), 16) + delta));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
 /**
- * Procedural Warm Oak Plank Wood Texture + Roughness Map
+ * Procedural Rich Wood Plank Texture + Roughness Map (respects baseHex per surface!)
  */
 function createWoodPlankTextures(
-  baseHex = '#cfa070',
-  darkHex = '#b38152',
+  baseHex = '#9a714d',
+  darkHex = '#6e4d31',
   plankRows = 8
 ): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
   const c = document.createElement('canvas');
@@ -40,11 +54,18 @@ function createWoodPlankTextures(
 
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 512, 512);
-  rctx.fillStyle = '#a8a8a8';
+  rctx.fillStyle = '#bcbcbc';
   rctx.fillRect(0, 0, 512, 512);
 
   const rowH = 512 / plankRows;
-  const hues = ['#d8aa7a', '#cda070', '#c59666', '#d3a575', '#c89968', '#dab082'];
+  const hues = [
+    shiftHex(baseHex, 8),
+    shiftHex(baseHex, -2),
+    shiftHex(baseHex, -9),
+    shiftHex(baseHex, 4),
+    shiftHex(baseHex, -6),
+    shiftHex(baseHex, 11),
+  ];
 
   for (let row = 0; row < plankRows; row++) {
     const y = row * rowH;
@@ -102,25 +123,25 @@ function createWovenRugTexture(): THREE.CanvasTexture {
   c.height = 384;
   const ctx = c.getContext('2d')!;
 
-  // Warm cream base
-  ctx.fillStyle = '#f6ead4';
+  // Muted oatmeal linen base (no overexposed glare!)
+  ctx.fillStyle = '#dbd0bc';
   ctx.fillRect(0, 0, 512, 384);
 
   // Subtle woven fabric threads
-  ctx.fillStyle = 'rgba(130, 95, 65, 0.06)';
+  ctx.fillStyle = 'rgba(95, 70, 48, 0.08)';
   for (let y = 0; y < 384; y += 4) ctx.fillRect(0, y, 512, 1);
   for (let x = 0; x < 512; x += 6) ctx.fillRect(x, 0, 1, 384);
 
-  // Outer terracotta border
-  ctx.strokeStyle = '#d96b4e';
+  // Dusty terracotta outer border
+  ctx.strokeStyle = '#b45c44';
   ctx.lineWidth = 24;
   ctx.strokeRect(22, 22, 468, 340);
 
-  // Inner sage & gold trim lines
-  ctx.strokeStyle = '#3d7068';
+  // Deep sage-teal & muted ochre trim lines
+  ctx.strokeStyle = '#365d58';
   ctx.lineWidth = 6;
   ctx.strokeRect(46, 46, 420, 292);
-  ctx.strokeStyle = '#e9b949';
+  ctx.strokeStyle = '#c49642';
   ctx.lineWidth = 3;
   ctx.strokeRect(58, 58, 396, 268);
 
@@ -138,11 +159,11 @@ function createWovenRugTexture(): THREE.CanvasTexture {
     ctx.lineWidth = 3;
     ctx.stroke();
   };
-  drawDiamond(256, 192, 92, 62, '#fbeee0', '#d96b4e');
-  drawDiamond(256, 192, 54, 36, '#3d7068', '#e9b949');
-  drawDiamond(256, 192, 22, 15, '#e9b949', '#d96b4e');
+  drawDiamond(256, 192, 92, 62, '#e3d5be', '#b45c44');
+  drawDiamond(256, 192, 54, 36, '#365d58', '#c49642');
+  drawDiamond(256, 192, 22, 15, '#c49642', '#b45c44');
   for (const dx of [-135, 135]) {
-    drawDiamond(256 + dx, 192, 34, 24, '#f2d0a7', '#3d7068');
+    drawDiamond(256 + dx, 192, 34, 24, '#cfb693', '#365d58');
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -367,20 +388,20 @@ export function buildGnomeMesh(hatColor = 0xe63946, tunicColor = 0x2a6f97): THRE
   g.add(leftArmPivot, rightArmPivot);
 
   // Sculpted Head + Ears + Rosy Cheeks
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.225, 18, 16), m(0xffcfb0, 0.5));
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.225, 18, 16), m(0xebb896, 0.6));
   head.position.y = 0.7;
   g.add(head);
   for (const sx of [-0.21, 0.21]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), m(0xffc3a0, 0.55));
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), m(0xe3ab88, 0.62));
     ear.position.set(sx, 0.7, 0.01);
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), m(0xff8fa3, 0.55));
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), m(0xd97589, 0.62));
     cheek.scale.set(1.1, 0.7, 0.45);
     cheek.position.set(sx * 0.62, 0.66, 0.195);
     g.add(ear, cheek);
   }
 
-  // Sculpted Multi-Tuft Fluffy White Beard + Mustache!
-  const beardMat = m(0xfafafa, 0.82);
+  // Sculpted Multi-Tuft Fluffy Warm-Ivory Beard + Mustache!
+  const beardMat = m(0xe8e2d8, 0.88);
   const beardCore = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.34, 14), beardMat);
   beardCore.rotation.x = Math.PI;
   beardCore.position.set(0, 0.51, 0.13);
@@ -429,7 +450,7 @@ export function buildGnomeMesh(hatColor = 0xe63946, tunicColor = 0x2a6f97): THRE
   hatTip.position.set(-0.04, 0.54, -0.08);
   hatTip.rotation.z = 0.45;
   hatTip.rotation.x = -0.25;
-  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), m(0xffffff, 0.85));
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), m(0xeae4da, 0.9));
   pom.position.set(-0.1, 0.61, -0.11);
   hatPivot.add(hatBrim, hatLower, hatTip, pom);
   g.add(hatPivot);
@@ -467,8 +488,8 @@ export function buildGiantRoom(scene: THREE.Scene): {
   const bouncePads: Array<{ pos: THREE.Vector3; radius: number; power: number; mesh: THREE.Object3D }> = [];
   const room = new THREE.Group();
 
-  // ===== FLOOR: Warm Oak Wood Planks w/ Roughness Map =====
-  const wood = createWoodPlankTextures('#cfa070', '#a9794c', 8);
+  // ===== FLOOR: Rich Warm Honey-Oak Planks w/ Roughness Map =====
+  const wood = createWoodPlankTextures('#9e744e', '#765234', 8);
   wood.map.repeat.set(5, 5);
   wood.roughnessMap.repeat.set(5, 5);
 
@@ -477,8 +498,9 @@ export function buildGiantRoom(scene: THREE.Scene): {
     new THREE.MeshStandardMaterial({
       map: wood.map,
       roughnessMap: wood.roughnessMap,
-      roughness: 0.68,
-      metalness: 0.04,
+      roughness: 0.78,
+      metalness: 0.03,
+      envMapIntensity: 0.25,
     })
   );
   floor.rotation.x = -Math.PI / 2;
@@ -489,13 +511,13 @@ export function buildGiantRoom(scene: THREE.Scene): {
   const rugTex = createWovenRugTexture();
   const rug = new THREE.Mesh(
     new THREE.BoxGeometry(10.6, 0.04, 7.2),
-    new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.94, metalness: 0.0 })
+    new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.18 })
   );
   rug.position.set(0.5, 0.02, 1.5);
   rug.receiveShadow = true;
   room.add(rug);
   // Stitched fringe tassels on left & right ends
-  const fringeMat = m(0xf5e8cf, 0.95);
+  const fringeMat = m(0xd3c4ab, 0.96);
   for (let i = -14; i <= 14; i++) {
     for (const side of [-1, 1]) {
       const t = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.018, 0.07), fringeMat);
@@ -504,10 +526,10 @@ export function buildGiantRoom(scene: THREE.Scene): {
     }
   }
 
-  // ===== WALLS WITH SAGE WAINSCOTING, CHAIR RAIL & BASEBOARDS =====
-  const upperWallMat = m(0xf7f1e5, 0.88);
-  const wainscotMat = m(0xdbe4dc, 0.82);
-  const trimMat = m(0xfaf6ef, 0.65);
+  // ===== WALLS WITH MUTED SAGE WAINSCOTING, CHAIR RAIL & BASEBOARDS =====
+  const upperWallMat = m(0xdcd3c5, 0.92);
+  const wainscotMat = m(0xb4c0b5, 0.88);
+  const trimMat = m(0xe3dcd0, 0.76);
 
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(28, 12.5, 0.6), upperWallMat);
   backWall.position.set(0, 6.25, -11.8);
@@ -572,9 +594,9 @@ export function buildGiantRoom(scene: THREE.Scene): {
 
   // Subtle translucent golden sunlight shafts angled from window into room
   const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xfff3c4,
+    color: 0xffe8b5,
     transparent: true,
-    opacity: 0.085,
+    opacity: 0.045,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -650,11 +672,11 @@ export function buildGiantRoom(scene: THREE.Scene): {
   const deskD = 4.6;
   const deskTopY = 2.6;
 
-  const deskWood = createWoodPlankTextures('#ba8455', '#8c5c34', 4);
+  const deskWood = createWoodPlankTextures('#a9815a', '#7c5938', 4);
   deskWood.map.repeat.set(2, 1);
   const deskTop = new THREE.Mesh(
     new THREE.BoxGeometry(deskW, 0.34, deskD),
-    new THREE.MeshStandardMaterial({ map: deskWood.map, roughness: 0.48, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: deskWood.map, roughness: 0.58, metalness: 0.04, envMapIntensity: 0.3 })
   );
   deskTop.position.set(deskX, deskTopY - 0.17, deskZ);
   // Subtle dark trim strip along front bevel
@@ -825,24 +847,24 @@ export function buildGiantRoom(scene: THREE.Scene): {
   // ===== ZERO-OVERLAP CLIMBABLE GIANT BOOK STAIRCASE =====
   // Strictly separated Z intervals so NO faces overlap or z-fight!
   const stepSpecs = [
-    { x: deskX + 1.6, z: -2.4, w: 2.3, d: 1.45, h: 0.72, col: 0x457b9d, spine: 0xffd166 },
-    { x: deskX + 1.6, z: -3.9, w: 2.25, d: 1.45, h: 1.44, col: 0xd62828, spine: 0xfef08a },
-    { x: deskX + 1.6, z: -5.4, w: 2.2, d: 1.4, h: 2.08, col: 0x2a9d8f, spine: 0xffd166 },
+    { x: deskX + 1.6, z: -2.4, w: 2.3, d: 1.45, h: 0.72, col: 0x3b637d, spine: 0xcfa44a },
+    { x: deskX + 1.6, z: -3.9, w: 2.25, d: 1.45, h: 1.44, col: 0xa63a3a, spine: 0xd9c27a },
+    { x: deskX + 1.6, z: -5.4, w: 2.2, d: 1.4, h: 2.08, col: 0x2f756b, spine: 0xcfa44a },
   ];
   for (const s of stepSpecs) {
-    // Build stack of distinct non-overlapping hardcover books!
+    // Build stack of distinct non-overlapping vintage hardcover books!
     const count = Math.max(2, Math.round(s.h / 0.36));
     const bh = s.h / count;
-    const palette = [s.col, 0x3d5a80, 0xe76f51, 0x2a9d8f, 0x6d597a];
+    const palette = [s.col, 0x3a526e, 0xb35b42, 0x2f6d63, 0x624d6e];
     for (let bi = 0; bi < count; bi++) {
       const bc = bi === count - 1 ? s.col : palette[(bi + Math.round(s.h * 3)) % palette.length];
       const by = bi * bh + bh / 2;
       const bw = s.w - (bi % 2) * 0.08;
       const bd = s.d - (bi % 2) * 0.06;
-      const cover = new THREE.Mesh(new THREE.BoxGeometry(bw, bh - 0.012, bd), m(bc, 0.68));
+      const cover = new THREE.Mesh(new THREE.BoxGeometry(bw, bh - 0.012, bd), m(bc, 0.76));
       cover.position.set(s.x, by, s.z);
       // Cream page block slightly inset on right/front, cleanly outside cover depth
-      const pages = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.16, bh - 0.07, bd + 0.015), m(0xfaf0d7, 0.9));
+      const pages = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.16, bh - 0.07, bd + 0.015), m(0xe3d7be, 0.92));
       pages.position.set(s.x + 0.06, by, s.z);
       // Gold embossed spine band on left side
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.05, bh * 0.55, bd * 0.72), m(s.spine, 0.25, 0.75));
@@ -867,10 +889,10 @@ export function buildGiantRoom(scene: THREE.Scene): {
   const ctX = 0.8;
   const ctZ = 1.6;
   const ctTopY = 1.35;
-  const ctWood = createWoodPlankTextures('#9b6232', '#6f421d', 3);
+  const ctWood = createWoodPlankTextures('#744b2b', '#4f311a', 3);
   const ctTop = new THREE.Mesh(
     new THREE.BoxGeometry(5.2, 0.24, 3.1),
-    new THREE.MeshStandardMaterial({ map: ctWood.map, roughness: 0.45, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({ map: ctWood.map, roughness: 0.54, metalness: 0.05, envMapIntensity: 0.32 })
   );
   ctTop.position.set(ctX, ctTopY - 0.12, ctZ);
   // Lower slatted shelf bar connecting table legs
@@ -907,11 +929,11 @@ export function buildGiantRoom(scene: THREE.Scene): {
   // Detailed Tufted Wooden Footstool next to Coffee Table
   const stoolX = ctX - 3.35;
   const stoolZ = ctZ;
-  const stoolBase = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.88, 0.42, 20), m(0xd9a05b, 0.6));
+  const stoolBase = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.88, 0.42, 20), m(0xb38249, 0.68));
   stoolBase.position.set(stoolX, 0.24, stoolZ);
-  const stoolCushion = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.86, 0.28, 20), m(0xf4c95d, 0.85));
+  const stoolCushion = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.86, 0.28, 20), m(0xcba04b, 0.88));
   stoolCushion.position.set(stoolX, 0.56, stoolZ);
-  const stoolButton = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), m(0xd97706, 0.6));
+  const stoolButton = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), m(0xa6651d, 0.65));
   stoolButton.scale.set(1, 0.45, 1);
   stoolButton.position.set(stoolX, 0.71, stoolZ);
   room.add(stoolBase, stoolCushion, stoolButton);
@@ -954,15 +976,15 @@ export function buildGiantRoom(scene: THREE.Scene): {
     }
   }
   // Cozy throw blanket draped on one end + plump cushions
-  const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 1.6), m(0xf4a261, 0.92));
+  const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 1.6), m(0xc47a46, 0.94));
   blanket.position.set(sofaX - 0.85, 1.45, sofaZ - 2.6);
-  const blanketDrop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.95, 1.55), m(0xf4a261, 0.92));
+  const blanketDrop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.95, 1.55), m(0xc47a46, 0.94));
   blanketDrop.position.set(sofaX - 1.88, 1.0, sofaZ - 2.6);
-  const cushion1 = new THREE.Mesh(new THREE.SphereGeometry(0.68, 16, 14), m(0xee6c4d, 0.88));
+  const cushion1 = new THREE.Mesh(new THREE.SphereGeometry(0.68, 16, 14), m(0xbe5b42, 0.9));
   cushion1.scale.set(0.42, 0.68, 0.96);
   cushion1.position.set(sofaX + 0.55, 1.72, sofaZ - 2.35);
   cushion1.rotation.z = 0.24;
-  const cushion2 = new THREE.Mesh(new THREE.SphereGeometry(0.68, 16, 14), m(0xf4d35e, 0.88));
+  const cushion2 = new THREE.Mesh(new THREE.SphereGeometry(0.68, 16, 14), m(0xcba34a, 0.9));
   cushion2.scale.set(0.42, 0.68, 0.96);
   cushion2.position.set(sofaX + 0.55, 1.72, sofaZ + 2.35);
   cushion2.rotation.z = 0.24;
@@ -993,15 +1015,15 @@ export function buildGiantRoom(scene: THREE.Scene): {
   });
 
   // ===== 4. DETAILED GIANT CARDBOARD BOXES (Left Side) =====
-  const box1 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.6, 2.8), m(0xd4a276, 0.86));
+  const box1 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.6, 2.8), m(0xa67a52, 0.9));
   box1.position.set(-9.4, 0.8, 3.6);
-  const tape1 = new THREE.Mesh(new THREE.BoxGeometry(2.83, 0.04, 0.36), m(0xe9d8a6, 0.55));
+  const tape1 = new THREE.Mesh(new THREE.BoxGeometry(2.83, 0.04, 0.36), m(0xc8b48c, 0.62));
   tape1.position.set(-9.4, 1.61, 3.6);
-  const label1 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.6, 0.95), m(0xffffff, 0.8));
+  const label1 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.6, 0.95), m(0xe3dcd0, 0.88));
   label1.position.set(-7.99, 1.05, 3.6);
-  const box2 = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 2.1), m(0xc89567, 0.86));
+  const box2 = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 2.1), m(0x986d46, 0.9));
   box2.position.set(-9.2, 0.425, 6.2);
-  const tape2 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 2.12), m(0xe9d8a6, 0.55));
+  const tape2 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 2.12), m(0xc8b48c, 0.62));
   tape2.position.set(-9.2, 0.86, 6.2);
   room.add(box1, tape1, label1, box2, tape2);
 
@@ -1025,7 +1047,7 @@ export function buildGiantRoom(scene: THREE.Scene): {
     sideP.position.set(shelfX + sx, shelfH / 2, shelfZ);
     room.add(sideP);
   }
-  const bookPalette = [0xe63946, 0x457b9d, 0x2a9d8f, 0xe9c46a, 0x8338ec, 0xf4a261];
+  const bookPalette = [0xa83c3c, 0x3b637d, 0x2f756b, 0xc29648, 0x674978, 0xb86646];
   for (let row = 0; row < 4; row++) {
     const sy = 0.25 + row * 1.25;
     const plank = new THREE.Mesh(new THREE.BoxGeometry(shelfW, 0.16, shelfD), shelfWood);
@@ -1277,13 +1299,13 @@ export function buildGiantRoom(scene: THREE.Scene): {
   // ===== 8. BOUNCY TRAMPOLINE PADS + TURBO GNOME LAUNCH FAN =====
   const makeBouncePad = (x: number, y: number, z: number, col: number, power: number) => {
     const pad = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.16, 0.26, 24), m(col, 0.35));
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.16, 0.26, 24), m(col, 0.48));
     base.position.y = 0.13;
-    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.94, 0.1, 24), m(0xffffff, 0.5));
+    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.94, 0.1, 24), m(0xe5ddd0, 0.65));
     cushion.position.y = 0.28;
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.88, 0.08, 10, 24),
-      m(0xffef62, 0.25, 0.2, { emissive: 0xfacc15, emissiveIntensity: 0.45 })
+      m(0xdcb43e, 0.35, 0.18, { emissive: 0xb88f1e, emissiveIntensity: 0.28 })
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.3;
@@ -1292,8 +1314,8 @@ export function buildGiantRoom(scene: THREE.Scene): {
     room.add(pad);
     bouncePads.push({ pos: new THREE.Vector3(x, y, z), radius: 1.2, power, mesh: pad });
   };
-  makeBouncePad(-4.8, 0, -3.5, 0xff4d6d, 14.2);
-  makeBouncePad(6.2, 0, 1.4, 0xfb8500, 13.4);
+  makeBouncePad(-4.8, 0, -3.5, 0xc74762, 14.2);
+  makeBouncePad(6.2, 0, 1.4, 0xc46e26, 13.4);
 
   // Giant Spinning Floor Air-Cannon Fan
   const fanPos = new THREE.Vector3(3.6, 0, -1.6);
@@ -1395,7 +1417,7 @@ export function buildBuiltinLootMesh(kind: string): { mesh: THREE.Group; radius:
     radius = 0.88;
     height = 0.36;
   } else if (kind === 'lobster') {
-    const shellMat = m(0xe63946, 0.22, 0.35);
+    const shellMat = m(0xc4323e, 0.3, 0.28);
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.85, 10, 16), shellMat);
     torso.rotation.z = Math.PI / 2;
     torso.position.y = 0.42;
@@ -1420,7 +1442,7 @@ export function buildBuiltinLootMesh(kind: string): { mesh: THREE.Group; radius:
     radius = 0.82;
     height = 0.98;
   } else if (kind === 'lucky_cat') {
-    const porcelain = m(0xfffdf7, 0.22, 0.08);
+    const porcelain = m(0xede7dc, 0.32, 0.06);
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.45, 18, 14), porcelain);
     body.scale.set(1, 1.15, 0.92);
     body.position.y = 0.5;
@@ -1451,13 +1473,13 @@ export function buildBuiltinLootMesh(kind: string): { mesh: THREE.Group; radius:
     radius = 0.6;
     height = 1.48;
   } else if (kind === 'donuts') {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.28, 1.15), m(0xffafcc, 0.6));
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.28, 1.15), m(0xdca0b4, 0.68));
     box.position.y = 0.14;
-    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.92), m(0xffc8dd, 0.6));
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.92), m(0xe3b1c2, 0.68));
     lid.position.set(0, 0.62, -0.58);
     lid.rotation.x = -1.25;
     g.add(box, lid);
-    const frostings = [0xff5d8f, 0x7f4f24, 0x38bdf8, 0xfacc15, 0xa855f7, 0x4ade80];
+    const frostings = [0xcf557d, 0x6b4320, 0x3b8fb8, 0xd4ae35, 0x8854ba, 0x4aa36c];
     for (let i = 0; i < 6; i++) {
       const col = i % 3;
       const row = Math.floor(i / 3);
@@ -1488,14 +1510,14 @@ export function buildBuiltinLootMesh(kind: string): { mesh: THREE.Group; radius:
     radius = 0.7;
     height = 1.08;
   } else if (kind === 'cactus') {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.28, 0.46, 16), m(0xe07a5f, 0.68));
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.28, 0.46, 16), m(0xb8644a, 0.76));
     pot.position.y = 0.23;
-    const potRim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 18), m(0xc86449, 0.68));
+    const potRim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 18), m(0xa3553d, 0.76));
     potRim.rotation.x = Math.PI / 2;
     potRim.position.y = 0.45;
-    const stem = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.66, 10, 14), m(0x52b788, 0.55));
+    const stem = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.66, 10, 14), m(0x478c6c, 0.62));
     stem.position.y = 0.8;
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.26, 8, 10), m(0x52b788, 0.55));
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.26, 8, 10), m(0x478c6c, 0.62));
     arm.position.set(0.29, 0.84, 0);
     arm.rotation.z = -0.62;
     const shades = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.1), m(0x111827, 0.15, 0.6));
@@ -1598,8 +1620,8 @@ export function buildGiantSmackerMesh(tool: SmackToolType): THREE.Group {
     ring.position.set(0, 0.42, -5.45);
     g.add(panBottom, panRim, panFloor, copperRing, neck, woodHandle, ring);
   } else if (tool === 'swatter') {
-    // Giant Neon Perforated Lattice Fly Swatter!
-    const headMat = m(0xec4899, 0.35, 0.1, { emissive: 0xbe185d, emissiveIntensity: 0.2 });
+    // Giant Perforated Lattice Fly Swatter (rich rose-berry instead of eye-searing neon!)
+    const headMat = m(0xc83d7e, 0.42, 0.12, { emissive: 0x8f1d52, emissiveIntensity: 0.12 });
     const frameH = 0.14;
     // Outer rectangular frame (3.2m x 3.6m)
     const fTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, frameH, 0.26), headMat);
@@ -1631,9 +1653,9 @@ export function buildGiantSmackerMesh(tool: SmackToolType): THREE.Group {
     grip.position.set(0, 0.12, -5.75);
     g.add(shaft, grip);
   } else {
-    // Giant Carnival Squeaky Toy Mallet!
-    const redMat = m(0xef4444, 0.28, 0.12);
-    const goldMat = m(0xfacc15, 0.22, 0.35);
+    // Giant Carnival Squeaky Toy Mallet (warm crimson & satin brass-gold!)
+    const redMat = m(0xc93838, 0.38, 0.12);
+    const goldMat = m(0xdcb032, 0.32, 0.32);
     // Vertical striking drum head (so bottom hits floor cleanly!)
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 2.35, 28), redMat);
     barrel.position.y = 1.3;
